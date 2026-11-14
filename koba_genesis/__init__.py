@@ -109,3 +109,5 @@ __all__ = [
     "evaluate_hardware",
     "__version__",
 ]
+
+# Temporary verification comment for the code-only CI path.
