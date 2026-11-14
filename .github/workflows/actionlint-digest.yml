@@ -1,0 +1,55 @@
+name: actionlint-digest
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Check pinned digest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve pinned and current digests
+        id: digest
+        run: |
+          pinned=$(sed -n 's/.*rhysd\/actionlint@sha256:\([0-9a-f]*\).*/\1/p' .github/workflows/koba-genesis-ci.yml | head -1)
+          current=$(docker buildx imagetools inspect rhysd/actionlint:1.7.12 --format '{{json .Manifest.Digest}}' | tr -d '"')
+          current=${current#sha256:}
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+
+      - name: Open update issue
+        if: steps.digest.outputs.pinned != steps.digest.outputs.current
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Update pinned actionlint digest';
+            const { owner, repo } = context.repo;
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'open', per_page: 100
+            });
+            if (open.some(issue => issue.title === title)) {
+              core.info('An actionlint digest issue is already open.');
+              return;
+            }
+            const pinned = '${{ steps.digest.outputs.pinned }}';
+            const current = '${{ steps.digest.outputs.current }}';
+            await github.rest.issues.create({
+              owner, repo, title,
+              body: [
+                'The pinned `rhysd/actionlint` image digest is stale.',
+                '',
+                `Pinned: \`sha256:${pinned}\``,
+                `Current: \`sha256:${current}\``,
+                '',
+                'Update the digest in `.github/workflows/koba-genesis-ci.yml`, then close this issue.'
+              ].join('\n')
+            });

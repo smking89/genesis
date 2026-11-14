@@ -11,3 +11,5 @@ plugin/compile/obj/
 # CI test output
 reports/
 executor-tests.log
+executor-tests.xml
+.coverage

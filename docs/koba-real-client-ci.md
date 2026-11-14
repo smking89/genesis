@@ -3,8 +3,7 @@
 The Genesis Python, panel, service, and executor checks can run on GitHub-hosted
 runners. The real Rust client cannot: it needs Steam authentication, a Rust
 installation, a graphical session, and a dedicated server running the Oxide
-plugin. This document describes the planned CI path for that check. It is a
-plan, not a workflow that is enabled yet.
+plugin. This document describes the manual workflow for that check.
 
 ## Decision
 
@@ -12,7 +11,7 @@ Use a dedicated self-hosted runner and invoke the real-client job manually
 first. Do not make it a required check for every pull request until it has a
 stable pass record and the runner has enough capacity.
 
-Proposed workflow file:
+Workflow file:
 
 ```text
 .github/workflows/koba-genesis-real-client.yml
@@ -57,74 +56,16 @@ Keep the runner off the public internet path for pull requests from forks.
 Restrict repository permissions so only trusted collaborators can dispatch the
 workflow.
 
-## Proposed workflow
+## Workflow
 
-```yaml
-name: koba-genesis-real-client
+The manual workflow is [`.github/workflows/koba-genesis-real-client.yml`](../.github/workflows/koba-genesis-real-client.yml).
+It exposes `server_host`, `server_port`, `server_log`, and `screenshot` inputs,
+runs the harness preflight, checks the staging service, launches the real client,
+and uploads the harness output and optional server log.
 
-on:
-  workflow_dispatch:
-    inputs:
-      server_host:
-        description: Rust server host
-        default: 127.0.0.1
-      server_port:
-        description: Rust server game port
-        default: "28020"
-      server_log:
-        description: Server log path on the runner
-        required: false
-
-permissions:
-  contents: read
-
-concurrency:
-  group: koba-genesis-real-client
-  cancel-in-progress: false
-
-jobs:
-  real-client:
-    runs-on: [self-hosted, linux, x64, koba-rust-client]
-    environment: real-client
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Preflight the harness
-        run: python scripts/koba_client_harness.py --dry-run
-      - name: Verify the staging service
-        env:
-          KOBA_STAGING_BASE_URL: http://127.0.0.1:8787
-          KOBA_STAGING_TOKEN: ${{ secrets.KOBA_STAGING_TOKEN }}
-        run: bash scripts/smoke_koba_genesis_staging.sh
-      - name: Launch the real client
-        env:
-          KOBA_STEAM: ${{ vars.KOBA_STEAM }}
-          KOBA_RUST_CLIENT: ${{ vars.KOBA_RUST_CLIENT }}
-        run: |
-          python scripts/koba_client_harness.py \
-            --host "${{ inputs.server_host }}" \
-            --port "${{ inputs.server_port }}" \
-            --server-log "${{ inputs.server_log }}" \
-            --screenshot
-      - name: Upload harness artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: koba-real-client
-          path: output/client-harness/
-          if-no-files-found: warn
-      - name: Upload server log
-        if: always() && inputs.server_log != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: koba-real-client-server-log
-          path: ${{ inputs.server_log }}
-          if-no-files-found: warn
-```
-
-The final workflow should also add a step summary and a cleanup step that only
-targets processes started by this job. Do not use broad process-name kills:
-they can terminate the runner or unrelated servers.
+A future improvement is a step summary and a cleanup step that only targets
+processes started by this job. Do not use broad process-name kills: they can
+terminate the runner or unrelated servers.
 
 ## Configuration and secrets
 
@@ -188,5 +129,7 @@ The real-client job is useful when all of the following hold:
 
 ## Current limitation
 
-No real-client job is enabled in the repository yet. The existing hosted CI
-covers the code-level contract; this plan covers the environment-level check.
+The workflow is present but manual-only. It requires a runner with the
+`koba-rust-client` label plus access to a real Steam/Rust installation, so no
+real-client run has been executed in CI yet. The hosted CI covers the code-level
+contract; this workflow covers the environment-level check.

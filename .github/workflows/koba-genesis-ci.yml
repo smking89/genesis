@@ -7,26 +7,63 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: koba-genesis-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect
+        id: detect
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            base="${{ github.event.before }}"
+            case "$base" in
+              ""|0000000000000000000000000000000000000000)
+                base="$(git rev-list --max-parents=0 HEAD)"
+                ;;
+            esac
+          fi
+          git diff --name-only "$base" HEAD > changed.txt
+          if grep -Ev '^(docs/|.*\.md$)' changed.txt | grep -q .; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+          sed -n '1,50p' changed.txt
+
   actionlint:
     name: Actionlint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
       - name: Check workflows
-        uses: docker://rhysd/actionlint:1.7.12
+        # 1.7.12. Keep the digest current with the scheduled digest check.
+        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
         with:
           args: -color -config-file .github/actionlint.yaml
 
   python:
     name: Python ${{ matrix.python-version }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -54,6 +91,8 @@ jobs:
           tests
           scripts/koba_client_harness.py
           scripts/smoke_koba_genesis_service.py
+          scripts/ci_summary.py
+          scripts/executor_log_to_junit.py
 
       - name: Python tests
         env:
@@ -63,7 +102,10 @@ jobs:
           mkdir -p reports
           if [ "${{ matrix.python-version }}" = "3.13" ]; then
             python -m pytest -q --junitxml="$PYTEST_REPORT" \
-              --cov=koba_genesis --cov-report=term --cov-report=xml:"$COVERAGE_REPORT"
+              --cov=koba_genesis --cov-fail-under=80 \
+              --cov-report=term \
+              --cov-report=xml:"$COVERAGE_REPORT" \
+              --cov-report=html:reports/htmlcov
           else
             python -m pytest -q --junitxml="$PYTEST_REPORT"
           fi
@@ -80,12 +122,21 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload coverage report
+      - name: Upload coverage XML
         if: always() && matrix.python-version == '3.13'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-3.13
           path: reports/coverage-3.13.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload coverage HTML
+        if: always() && matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html-3.13
+          path: reports/htmlcov
           if-no-files-found: warn
           retention-days: 7
 
@@ -120,6 +171,41 @@ jobs:
               )
           PY
 
+      - name: Build PR summary
+        if: always() && github.event_name == 'pull_request' && matrix.python-version == '3.13'
+        env:
+          JUNIT_REPORT: reports/pytest-3.13.xml
+          COVERAGE_REPORT: reports/coverage-3.13.xml
+        run: >-
+          python scripts/ci_summary.py
+          --junit "$JUNIT_REPORT"
+          --coverage "$COVERAGE_REPORT"
+          --output reports/pr-summary.md
+
+      - name: Comment PR results
+        if: >-
+          always() && github.event_name == 'pull_request'
+          && matrix.python-version == '3.13'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- koba-genesis-ci -->';
+            const body = fs.readFileSync('reports/pr-summary.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100
+            });
+            const existing = comments.find(comment => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
       - name: Upload pytest report
         if: always()
         uses: actions/upload-artifact@v4
@@ -131,6 +217,8 @@ jobs:
 
   panel-javascript:
     name: Panel JavaScript
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -160,6 +248,8 @@ jobs:
 
   service-smoke:
     name: Service smoke
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -174,6 +264,8 @@ jobs:
 
   executor:
     name: Executor tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -191,6 +283,10 @@ jobs:
           set -o pipefail
           dotnet run --project plugin/compile/KobaGenesisAgent.ExecutorTests.csproj --nologo 2>&1 | tee executor-tests.log
 
+      - name: Convert executor log to JUnit
+        if: always()
+        run: python scripts/executor_log_to_junit.py executor-tests.log executor-tests.xml
+
       - name: Publish executor summary
         if: always()
         run: |
@@ -203,14 +299,54 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload executor log
+      - name: Upload executor results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: executor-tests
-          path: executor-tests.log
+          path: |
+            executor-tests.log
+            executor-tests.xml
           if-no-files-found: warn
           retention-days: 7
 
       - name: Bridge stub compile
         run: dotnet build plugin/compile/KobaGenesisBridge.Stubs.csproj -v quiet --nologo
+
+  ci-required:
+    name: CI required
+    if: always()
+    needs: [changes, actionlint, python, panel-javascript, service-smoke, executor]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required jobs
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          ACTIONLINT_RESULT: ${{ needs.actionlint.result }}
+          PYTHON_RESULT: ${{ needs.python.result }}
+          PANEL_RESULT: ${{ needs.panel-javascript.result }}
+          SERVICE_RESULT: ${{ needs.service-smoke.result }}
+          EXECUTOR_RESULT: ${{ needs.executor.result }}
+        run: |
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "Change detection failed."
+            exit 1
+          fi
+          if [ "$CODE_CHANGED" != "true" ]; then
+            echo "Documentation-only change; code checks intentionally skipped."
+            exit 0
+          fi
+          for result in \
+            "$ACTIONLINT_RESULT" \
+            "$PYTHON_RESULT" \
+            "$PANEL_RESULT" \
+            "$SERVICE_RESULT" \
+            "$EXECUTOR_RESULT"; do
+            if [ "$result" != "success" ]; then
+              echo "A required job did not succeed: $result"
+              exit 1
+            fi
+          done
+          echo "All required jobs succeeded."

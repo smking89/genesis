@@ -1,0 +1,81 @@
+name: koba-genesis-real-client
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_host:
+        description: Rust server host
+        default: 127.0.0.1
+      server_port:
+        description: Rust server game port
+        default: "28020"
+      server_log:
+        description: Server log path on the runner; blank discovers the newest log
+        required: false
+      screenshot:
+        description: Capture a desktop screenshot when a tool is available
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: koba-genesis-real-client
+  cancel-in-progress: false
+
+jobs:
+  real-client:
+    name: Real Rust client
+    runs-on: [self-hosted, linux, x64, koba-rust-client]
+    environment: real-client
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Preflight the harness
+        run: python scripts/koba_client_harness.py --dry-run
+
+      - name: Verify the staging service
+        env:
+          KOBA_STAGING_BASE_URL: http://127.0.0.1:8787
+          KOBA_STAGING_TOKEN: ${{ secrets.KOBA_STAGING_TOKEN }}
+        run: bash scripts/smoke_koba_genesis_staging.sh
+
+      - name: Launch the real client
+        env:
+          SERVER_HOST: ${{ inputs.server_host }}
+          SERVER_PORT: ${{ inputs.server_port }}
+          SERVER_LOG: ${{ inputs.server_log }}
+          SCREENSHOT: ${{ inputs.screenshot }}
+        run: |
+          args=(--host "$SERVER_HOST" --port "$SERVER_PORT")
+          if [ -n "$SERVER_LOG" ]; then
+            args+=(--server-log "$SERVER_LOG")
+          fi
+          if [ "$SCREENSHOT" = "true" ]; then
+            args+=(--screenshot)
+          fi
+          python scripts/koba_client_harness.py "${args[@]}"
+
+      - name: Upload harness artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: koba-real-client
+          path: output/client-harness/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload server log
+        if: always() && inputs.server_log != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: koba-real-client-server-log
+          path: ${{ inputs.server_log }}
+          if-no-files-found: warn
+          retention-days: 14

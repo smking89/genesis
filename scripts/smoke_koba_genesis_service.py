@@ -3,8 +3,9 @@
 
 This is a process-level smoke test: it exercises the same `serve` entry point
 operators run, rather than importing the HTTP handler in-process. It verifies
-health, the public dashboard, token enforcement, authenticated state, and a
-real tick, then shuts the child process down.
+health, the public dashboard, token enforcement, state, boost/throttle routes,
+event ingestion, invalid payload handling, and two ticks, then shuts the child
+process down.
 """
 
 from __future__ import annotations
@@ -112,16 +113,102 @@ def main() -> int:
                 state = json.loads(state_body)
                 assert state["summary"]["servers"] == health["servers"], state["summary"]
 
+                status, servers_body = _request(f"{base_url}/v1/servers", headers=auth)
+                assert status == 200, status
+                servers = json.loads(servers_body)["servers"]
+                assert servers, "service returned no servers"
+                server_id = str(servers[0]["id"])
+
+                boost = json.dumps({"server_id": server_id, "boost_level": 1}).encode()
+                throttle = json.dumps({"enabled": True}).encode()
+                for path, payload in (("/v1/boost", boost), ("/v1/throttle", throttle)):
+                    try:
+                        _request(
+                            f"{base_url}{path}",
+                            data=payload,
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                    except HTTPError as exc:
+                        assert exc.code == 401, f"expected 401 on {path} without a token, got {exc.code}"
+                    else:
+                        raise AssertionError(f"{path} accepted a missing token")
+
+                status, boost_body = _request(
+                    f"{base_url}/v1/boost",
+                    data=boost,
+                    headers={**auth, "Content-Type": "application/json"},
+                    method="POST",
+                )
+                assert status == 200, status
+                boosted = json.loads(boost_body)
+                assert boosted["ok"] is True and boosted["server"]["id"] == server_id, boosted
+
+                status, throttle_body = _request(
+                    f"{base_url}/v1/throttle",
+                    data=throttle,
+                    headers={**auth, "Content-Type": "application/json"},
+                    method="POST",
+                )
+                assert status == 200, status
+                assert json.loads(throttle_body)["soft_throttle"] is True
+
+                try:
+                    _request(
+                        f"{base_url}/v1/boost",
+                        data=json.dumps({"server_id": server_id, "boost_level": 9}).encode(),
+                        headers={**auth, "Content-Type": "application/json"},
+                        method="POST",
+                    )
+                except HTTPError as exc:
+                    assert exc.code == 400, f"expected invalid boost to return 400, got {exc.code}"
+                else:
+                    raise AssertionError("invalid boost level was accepted")
+
+                event = json.dumps(
+                    {"kind": "external", "actor": "smoke", "visibility": "public"}
+                ).encode()
+                status, event_body = _request(
+                    f"{base_url}/v1/event",
+                    data=event,
+                    headers={**auth, "Content-Type": "application/json"},
+                    method="POST",
+                )
+                assert status == 200, status
+                ingested = json.loads(event_body)
+                assert ingested["ok"] is True and ingested["queued"] >= 1, ingested
+
+                try:
+                    _request(
+                        f"{base_url}/v1/event",
+                        data=b"{",
+                        headers={**auth, "Content-Type": "application/json"},
+                        method="POST",
+                    )
+                except HTTPError as exc:
+                    assert exc.code == 400, f"expected malformed event to return 400, got {exc.code}"
+                else:
+                    raise AssertionError("malformed event body was accepted")
+
                 status, tick_body = _request(f"{base_url}/v1/tick", headers=auth, data=b"", method="POST")
                 assert status == 200, status
                 tick = json.loads(tick_body)
                 assert tick["ok"] is True, tick
                 assert tick["report"]["tick"] >= 1, tick["report"]
 
+                status, second_tick_body = _request(
+                    f"{base_url}/v1/tick", headers=auth, data=b"", method="POST"
+                )
+                assert status == 200, status
+                second_tick = json.loads(second_tick_body)
+                assert second_tick["report"]["tick"] > tick["report"]["tick"], second_tick["report"]
+                assert second_tick["soft_throttle"] is True, second_tick
+
                 print(
                     "service smoke passed: "
                     f"health tick={health['tick']} servers={health['servers']} "
-                    f"panel={panel_status} auth=401/200 tick={tick['report']['tick']}"
+                    f"panel={panel_status} auth=401/200 boost=200 throttle=200 "
+                    f"event=200 invalid=400 tick={second_tick['report']['tick']}"
                 )
             except Exception:
                 print(log_path.read_text(encoding="utf-8"), file=sys.stderr)
