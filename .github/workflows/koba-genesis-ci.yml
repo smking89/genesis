@@ -13,6 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  actionlint:
+    name: Actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check workflows
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color -config-file .github/actionlint.yaml
+
   python:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
@@ -46,9 +58,36 @@ jobs:
       - name: Python tests
         env:
           PYTEST_REPORT: reports/pytest-${{ matrix.python-version }}.xml
+          COVERAGE_REPORT: reports/coverage-${{ matrix.python-version }}.xml
         run: |
           mkdir -p reports
-          python -m pytest -q --junitxml="$PYTEST_REPORT"
+          if [ "${{ matrix.python-version }}" = "3.13" ]; then
+            python -m pytest -q --junitxml="$PYTEST_REPORT" \
+              --cov=koba_genesis --cov-report=term --cov-report=xml:"$COVERAGE_REPORT"
+          else
+            python -m pytest -q --junitxml="$PYTEST_REPORT"
+          fi
+
+      - name: Publish coverage summary
+        if: always() && matrix.python-version == '3.13'
+        run: |
+          if [ -f .coverage ]; then
+            {
+              echo "### Coverage"
+              echo '```'
+              python -m coverage report
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage report
+        if: always() && matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-3.13
+          path: reports/coverage-3.13.xml
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Publish pytest summary
         if: always()
