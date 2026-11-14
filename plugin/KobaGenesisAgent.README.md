@@ -97,7 +97,9 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
   `Starter items` to change it; keep the default for vanilla-style starts.
   `Starter ammo` maps ammo shortnames to quantities placed in the main inventory
   (for example `{"ammo.rifle": 60}`), so an equipped firearm can reload without
-  an operator restock.
+  an operator restock. Reloads load at most the remaining reserve, so a partial
+  reserve produces a partial magazine; an exhausted reserve dry-fires instead of
+  creating phantom rounds.
 - Detects killed or destroyed AI avatars, waits `Respawn seconds` (default 5),
   then respawns them at the beach with the same starter kit. A one-second
   respawn timer runs independently of snapshot writes.
@@ -202,6 +204,12 @@ should also walk `player_returning_to_base` entities to `base_x/base_y/base_z` a
 confirm arrival through `POST /v1/event` (`returned_to_base`), then despawn on
 `player_left`; `player_joined`/`queue_promoted` should spawn queued AIs as slots
 open.
+
+For repeatable real-client checks, use
+[`scripts/koba_client_harness.py`](../scripts/koba_client_harness.py). It launches
+Steam app `252490`, watches the dedicated server log for the connection, and
+writes a JSON artifact; see
+[`docs/koba-client-harness.md`](../docs/koba-client-harness.md).
 
 ## Limits
 

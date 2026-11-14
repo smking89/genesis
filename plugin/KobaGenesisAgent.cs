@@ -810,14 +810,16 @@ namespace Oxide.Plugins
                 return;
             }
 
-            var wanted = Math.Min(magazine.capacity - magazine.contents, attacker.inventory.GetAmount(ammoType.itemid));
-            if (wanted <= 0) return;
+            var free = magazine.capacity - magazine.contents;
+            var requested = Math.Min(free, attacker.inventory.GetAmount(ammoType.itemid));
+            if (requested <= 0) return;
 
             var before = magazine.contents;
             projectile.ServerReload();
             // NPC reloads can fill the magazine without removing reserve ammo; reconcile the
-            // requested rounds so configured ammo is finite instead of an infinite reserve.
-            var taken = attacker.inventory.Take(null, ammoType.itemid, wanted);
+            // requested rounds so configured ammo is finite. If fewer than a full magazine
+            // remain, load only that partial reserve instead of creating phantom rounds.
+            var taken = attacker.inventory.Take(null, ammoType.itemid, requested);
             if (taken > 0) magazine.contents = Math.Min(magazine.capacity, before + taken);
         }
 

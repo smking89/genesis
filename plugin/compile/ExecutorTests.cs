@@ -470,13 +470,21 @@ internal static class ExecutorTests
         Check("AI reloads an empty equipped projectile", projectile != null && projectile.ReloadCount > 0);
         Check("AI consumes reserve ammo on reload", attacker.inventory.GetAmount(1) == 30);
         var attack = typeof(KobaGenesisAgent).GetMethod("AttackWithWeapon", BindingFlags.Instance | BindingFlags.NonPublic);
+        var reserveStack = attacker.inventory.containerMain.items.First(item => item.info != null && item.info.itemid == 1);
+        reserveStack.amount = 7;
         projectile.primaryMagazine.contents = 0;
         attack.Invoke(agent, new object[] { attacker, victim });
-        Check("AI consumes the final reserve stack", attacker.inventory.GetAmount(1) == 0);
+        Check("AI loads a partial reserve", attacker.inventory.GetAmount(1) == 0 && projectile.primaryMagazine.contents == 7);
+        var healthBeforeDryFire = victim.health;
         var reloadsAtEmpty = projectile.ReloadCount;
         projectile.primaryMagazine.contents = 0;
         attack.Invoke(agent, new object[] { attacker, victim });
-        Check("AI does not refill an exhausted reserve", attacker.inventory.GetAmount(1) == 0 && projectile.ReloadCount == reloadsAtEmpty);
+        Check(
+            "AI dry-fires without reloading an exhausted reserve",
+            attacker.inventory.GetAmount(1) == 0
+            && projectile.primaryMagazine.contents == 0
+            && projectile.ReloadCount == reloadsAtEmpty
+            && victim.health == healthBeforeDryFire);
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
     }
 

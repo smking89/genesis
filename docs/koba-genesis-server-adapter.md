@@ -157,7 +157,7 @@ New declared-AI avatars spawn at the server's vanilla beach spawn point
 (`ServerMgr.FindSpawnPoint`, with `SpawnHandler.GetSpawnPoint` as fallback) when
 `Spawn on beach` is enabled. The executor clears the prefab/NPC loadout and then
 places the configured `Starter items` (`rock` and `torch` by default) in the AI's belt, matching a fresh Rust player.
-`Starter ammo` maps ammo shortnames to quantities placed in the main inventory, so an equipped firearm can reload.
+`Starter ammo` maps ammo shortnames to quantities placed in the main inventory, so an equipped firearm can reload. Reloads consume the reserve and cap the magazine to the rounds actually removed: a seven-round reserve loads seven rounds, and an exhausted reserve dry-fires without a phantom reload.
 Set the prefab to a player-derived NPC
 such as the default scientist; an entity without a `PlayerInventory` is rejected
 rather than spawned in the wrong biome. Operator-configured `Spawn x/y/z` is
@@ -182,7 +182,9 @@ weapons (rock, torch) build a real `HitInfo` and call `BaseMelee.DoAttackShared`
 so weapon damage, condition wear, hit effects and sounds follow the server's
 normal path. Ranged weapons call `BaseProjectile.ServerUse` after aiming the
 avatar's eyes; an empty `primaryMagazine` is reloaded from `Starter ammo` when
-configured, consuming the reserve and leaving an exhausted reserve empty. This
+configured, consuming the reserve and leaving an exhausted reserve empty. Partial
+reserves load only the rounds available, and a zero-reserve dry-fire does not
+reload or deal damage. This
 keeps future guns on the real ammo, reload, durability and projectile path. The
 AI remains a killable `BasePlayer` avatar.
 
