@@ -808,7 +808,7 @@ namespace Oxide.Plugins
                 ["victim_id"] = victimId,
                 ["victim_name"] = victim.displayName ?? "",
                 ["weapon"] = weapon ?? "",
-                ["damage"] = avatar?.DamageDealt ?? 0f,
+                ["damage"] = avatar != null && avatar.DamageDealt > 0f ? avatar.DamageDealt : config.CombatDamage,
                 ["assists"] = AssistIds(victimId, "ai:" + aiId),
                 ["loot_items"] = LootCount(victim),
                 ["loot_loss"] = LootCount(victim),
