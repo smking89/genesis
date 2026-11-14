@@ -465,11 +465,15 @@ namespace Oxide.Plugins
         public int UpgradeCount;
         public BuildingGrade.Enum LastGrade;
 
-        public void UpgradeToGrade(BuildingGrade.Enum value)
+        public void SetGrade(BuildingGrade.Enum value)
         {
             UpgradeCount += 1;
             LastGrade = value;
             grade = value;
+        }
+
+        public void UpdateGrade()
+        {
         }
     }
 
@@ -552,6 +556,26 @@ namespace Oxide.Plugins
         }
 
         public bool IsDead() => false;
+
+        public class SpawnPoint
+        {
+            public Vector3 pos;
+            public Quaternion rot;
+        }
+    }
+
+    public static class ServerMgr
+    {
+        public static Vector3 BeachSpawn = new Vector3(500f, 1f, 500f);
+
+        public static BasePlayer.SpawnPoint FindSpawnPoint(BasePlayer forPlayer = null, ulong teamId = 0)
+            => new BasePlayer.SpawnPoint { pos = BeachSpawn, rot = Quaternion.identity };
+    }
+
+    public static class SpawnHandler
+    {
+        public static BasePlayer.SpawnPoint GetSpawnPoint()
+            => new BasePlayer.SpawnPoint { pos = ServerMgr.BeachSpawn, rot = Quaternion.identity };
     }
 
     public class ItemDefinition
@@ -562,6 +586,7 @@ namespace Oxide.Plugins
     public class Item
     {
         public int amount;
+        public string shortname;
         public bool Dropped;
         public Vector3 DropPosition;
 
@@ -583,15 +608,21 @@ namespace Oxide.Plugins
             items.Add(item);
             return true;
         }
+
+        public bool GiveItem(Item item, ItemContainer container = null)
+            => (container ?? this).Insert(item);
     }
 
     public class PlayerInventory
     {
+        public ItemContainer containerBelt { get; } = new ItemContainer();
+
         public int GetAmount(int itemid) => 0;
 
         public int Take(ItemContainer container, int itemid, int amount) => 0;
 
-        public bool GiveItem(Item item, ItemContainer container = null) => true;
+        public bool GiveItem(Item item, ItemContainer container = null)
+            => (container ?? containerBelt).Insert(item);
 
         public ProtoBuf.PlayerInventory Save() => new ProtoBuf.PlayerInventory();
 
@@ -601,6 +632,7 @@ namespace Oxide.Plugins
 
         public void Strip()
         {
+            containerBelt.items.Clear();
         }
     }
 

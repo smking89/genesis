@@ -28,6 +28,8 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
      "Spawn y": 1,
      "Spawn z": 0,
      "Spawn radius": 40,
+    "Spawn on beach": true,
+    "Starter items": ["rock", "torch"],
      "Maximum avatars": 32,
      "Movement meters per second": 1.5,
     "Chat prefix": "[AI] ",
@@ -58,8 +60,15 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
 ## What it does
 
 - Reconciles online declared-AI players into server-side avatars created from a
-  configurable NPC prefab.
-- Moves avatars toward deterministic points inside the configured radius.
+  configurable player/NPC prefab.
+- With `Spawn on beach` enabled (the default), every new avatar is placed at the
+  server's own `ServerMgr.FindSpawnPoint`/`SpawnHandler` beach spawn point. The
+  configured `Spawn x/y/z` and radius remain available only for legacy/custom
+  spawns when beach spawning is disabled.
+- Clears any prefab/NPC loadout, then gives each newly spawned AI only the
+  starter belt loadout `rock` and `torch`, just like a fresh player. Configure
+  `Starter items` to change it; keep the default for vanilla-style starts.
+- Moves avatars toward deterministic points near their beach spawn point.
 - Removes avatars when the player goes offline or leaves this server.
 - When `Execute adaptive actions` is true, consumes resource-paid
   `base_upgrade_chosen`, `base_expansion_chosen` and `craft_decided` events.
@@ -137,7 +146,10 @@ This plugin is deliberately a starter bridge, not a complete AI-player client:
 
 - The default prefab is a native scientist NPC; use a server-approved NPC prefab
   for the target Rust build.
-- Spawn locations are a local radius, not a zone-aware navmesh route.
+- Beach spawning depends on the server's vanilla spawn-point API and a
+  player-derived prefab (for example `NPCPlayer`/`BasePlayer`). A non-player
+  prefab is rejected rather than silently spawning inland. Custom maps with no
+  standard spawn points reject the spawn and log a warning.
 - It does not drive combat, quests or platform presence.
 - The action executor is intentionally conservative: door targets, honeycomb
   geometry and exact base-piece placement need target-server validation.

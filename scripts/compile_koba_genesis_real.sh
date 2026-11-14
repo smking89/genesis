@@ -6,10 +6,12 @@ set -euo pipefail
 required=(
   Assembly-CSharp.dll
   Oxide.Core.dll
-  Oxide.Ext.Rust.dll
+  Oxide.CSharp.dll
+  Oxide.Rust.dll
   Newtonsoft.Json.dll
   UnityEngine.dll
   UnityEngine.CoreModule.dll
+  Facepunch.UnityEngine.dll
   Rust.Data.dll
 )
 

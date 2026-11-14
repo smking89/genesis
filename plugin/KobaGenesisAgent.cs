@@ -39,6 +39,8 @@ namespace Oxide.Plugins
             [JsonProperty("Spawn y")] public float SpawnY = 1f;
             [JsonProperty("Spawn z")] public float SpawnZ = 0f;
             [JsonProperty("Spawn radius")] public float SpawnRadius = 40f;
+            [JsonProperty("Spawn on beach")] public bool SpawnOnBeach = true;
+            [JsonProperty("Starter items")] public List<string> StarterItems = new List<string> { "rock", "torch" };
             [JsonProperty("Maximum avatars")] public int MaxAvatars = 32;
             [JsonProperty("Movement meters per second")] public float MoveSpeed = 1.5f;
             [JsonProperty("Chat prefix")] public string ChatPrefix = "[AI] ";
@@ -113,6 +115,7 @@ namespace Oxide.Plugins
         {
             public BaseEntity Entity;
             public Vector3 Target;
+            public Vector3 Home;
         }
 
         public class ActionReceipt
@@ -157,6 +160,7 @@ namespace Oxide.Plugins
             if (string.IsNullOrEmpty(config.ChatPrefix)) config.ChatPrefix = "[AI] ";
             if (config.MaxAvatars < 1) config.MaxAvatars = 1;
             if (config.SpawnRadius < 4f) config.SpawnRadius = 4f;
+            if (config.StarterItems == null) config.StarterItems = new List<string> { "rock", "torch" };
             if (config.MoveSpeed <= 0f) config.MoveSpeed = 1.5f;
             if (config.MaxActionDistance <= 0f) config.MaxActionDistance = 6f;
             if (string.IsNullOrEmpty(config.ExpansionPrefab)) config.ExpansionPrefab = "assets/prefabs/building core/foundation/foundation.prefab";
@@ -242,15 +246,10 @@ namespace Oxide.Plugins
                 if (keep.Count >= config.MaxAvatars) break;
                 keep.Add(player.AiPlayerId);
                 if (avatars.ContainsKey(player.AiPlayerId)) continue;
-                var entity = GameManager.server.CreateEntity(config.Prefab, RandomPoint(), Quaternion.identity);
-                if (entity == null)
-                {
-                    PrintWarning($"KobaGenesisAgent could not create avatar prefab {config.Prefab}.");
-                    continue;
-                }
-                entity.Spawn();
-                entity.enableSaving = false;
-                avatars[player.AiPlayerId] = new Avatar { Entity = entity, Target = RandomPoint() };
+                var entity = CreateAvatar(player);
+                if (entity == null) continue;
+                var home = entity.transform.position;
+                avatars[player.AiPlayerId] = new Avatar { Entity = entity, Target = home, Home = home };
                 if (config.Verbose) Puts($"[KOBA AI] spawned {player.AiPlayerId} ({player.Activity}).");
             }
             foreach (var id in avatars.Keys.ToList())
@@ -262,14 +261,92 @@ namespace Oxide.Plugins
             }
         }
 
-        private Vector3 RandomPoint()
+        private BaseEntity CreateAvatar(BridgePlayer player)
+        {
+            var legacySpawn = new Vector3(config.SpawnX, config.SpawnY, config.SpawnZ);
+            var entity = GameManager.server.CreateEntity(config.Prefab, RandomPoint(legacySpawn), Quaternion.identity);
+            if (entity == null)
+            {
+                PrintWarning($"KobaGenesisAgent could not create avatar prefab {config.Prefab}.");
+                return null;
+            }
+            var playerEntity = entity as BasePlayer;
+            if (config.SpawnOnBeach)
+            {
+                if (playerEntity == null)
+                {
+                    PrintWarning($"KobaGenesisAgent beach spawn requires a player prefab, got {config.Prefab}.");
+                    entity.Kill();
+                    return null;
+                }
+                var spawn = FindBeachSpawn(playerEntity);
+                if (spawn == null)
+                {
+                    PrintWarning("KobaGenesisAgent could not resolve a beach spawn point.");
+                    entity.Kill();
+                    return null;
+                }
+                entity.transform.position = spawn.pos;
+                entity.transform.rotation = spawn.rot;
+            }
+            entity.Spawn();
+            entity.enableSaving = false;
+            if (playerEntity != null) GiveStarterItems(playerEntity);
+            return entity;
+        }
+
+        private BasePlayer.SpawnPoint FindBeachSpawn(BasePlayer player)
+        {
+            try
+            {
+                var spawn = ServerMgr.FindSpawnPoint(player, 0UL);
+                if (spawn != null) return spawn;
+            }
+            catch (Exception ex)
+            {
+                PrintWarning($"KobaGenesisAgent vanilla spawn lookup failed: {ex.Message}");
+            }
+            try
+            {
+                return SpawnHandler.GetSpawnPoint();
+            }
+            catch (Exception ex)
+            {
+                PrintWarning($"KobaGenesisAgent fallback spawn lookup failed: {ex.Message}");
+                return null;
+            }
+        }
+
+        private void GiveStarterItems(BasePlayer player)
+        {
+            var belt = player?.inventory?.containerBelt;
+            if (belt == null) return;
+            // Remove any prefab/NPC loadout so the AI starts with only the configured starter kit.
+            player.inventory.Strip();
+            foreach (var shortname in config.StarterItems ?? new List<string>())
+            {
+                if (string.IsNullOrEmpty(shortname)) continue;
+                var item = ItemManager.CreateByName(shortname, 1);
+                if (item == null)
+                {
+                    PrintWarning($"KobaGenesisAgent could not create starter item {shortname}.");
+                    continue;
+                }
+                if (!player.inventory.GiveItem(item, belt))
+                {
+                    PrintWarning($"KobaGenesisAgent could not place starter item {shortname} in the belt.");
+                }
+            }
+        }
+
+        private Vector3 RandomPoint(Vector3 origin)
         {
             var angle = random.NextDouble() * Math.PI * 2.0;
             var distance = 4.0 + random.NextDouble() * Math.Max(4.0, config.SpawnRadius - 4.0);
             return new Vector3(
-                config.SpawnX + (float)Math.Cos(angle) * (float)distance,
-                config.SpawnY,
-                config.SpawnZ + (float)Math.Sin(angle) * (float)distance
+                origin.x + (float)Math.Cos(angle) * (float)distance,
+                origin.y,
+                origin.z + (float)Math.Sin(angle) * (float)distance
             );
         }
 
@@ -283,7 +360,7 @@ namespace Oxide.Plugins
                 var offset = avatar.Target - position;
                 if (offset.sqrMagnitude < 0.25f)
                 {
-                    avatar.Target = RandomPoint();
+                    avatar.Target = RandomPoint(avatar.Home);
                     continue;
                 }
                 entity.transform.position = position + offset.normalized * config.MoveSpeed;
@@ -623,7 +700,8 @@ namespace Oxide.Plugins
             var block = NearbyBuilding(position);
             var target = PayloadString(item.Payload, "target", "target_piece");
             if (block == null || !IsAuthorizedOwner(block, player, target)) return false;
-            block.UpgradeToGrade(grade);
+            block.SetGrade(grade);
+            block.UpdateGrade();
             return true;
         }
 
@@ -664,7 +742,7 @@ namespace Oxide.Plugins
                 .FirstOrDefault();
             if (container != null)
             {
-                if (container.inventory.Insert(crafted))
+                if (container.inventory.GiveItem(crafted))
                 {
                     placement = "base_storage";
                     return true;

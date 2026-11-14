@@ -521,6 +521,11 @@ def test_game_side_agent_source_reconciles_declared_ai() -> None:
     assert "ActionAckToken" in source
     assert "QueueActionAck" in source
     assert "PostActionAck" in source
+    assert "SpawnOnBeach" in source
+    assert "ServerMgr.FindSpawnPoint" in source
+    assert "StarterItems" in source
+    assert '"rock", "torch"' in source
+    assert "player.inventory.Strip()" in source
 
 
 def test_http_adapter_posts_contract_and_token() -> None:

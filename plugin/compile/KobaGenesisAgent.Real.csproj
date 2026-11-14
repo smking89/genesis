@@ -20,8 +20,11 @@
     <Reference Include="Oxide.Core">
       <HintPath>$(KobaRustDllDir)/Oxide.Core.dll</HintPath>
     </Reference>
-    <Reference Include="Oxide.Ext.Rust">
-      <HintPath>$(KobaRustDllDir)/Oxide.Ext.Rust.dll</HintPath>
+    <Reference Include="Oxide.Rust">
+      <HintPath>$(KobaRustDllDir)/Oxide.Rust.dll</HintPath>
+    </Reference>
+    <Reference Include="Oxide.CSharp">
+      <HintPath>$(KobaRustDllDir)/Oxide.CSharp.dll</HintPath>
     </Reference>
     <Reference Include="Newtonsoft.Json">
       <HintPath>$(KobaRustDllDir)/Newtonsoft.Json.dll</HintPath>
@@ -35,7 +38,9 @@
     <Reference Include="Rust.Data">
       <HintPath>$(KobaRustDllDir)/Rust.Data.dll</HintPath>
     </Reference>
-    <Reference Include="System.Net.Http" />
+    <Reference Include="Facepunch.UnityEngine">
+      <HintPath>$(KobaRustDllDir)/Facepunch.UnityEngine.dll</HintPath>
+    </Reference>
   </ItemGroup>
 
 </Project>

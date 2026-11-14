@@ -153,6 +153,14 @@ identity stays in `queued_roster` while its schedule is active.
 | `base_expansion_chosen` | `base_expansion_chosen` | place only the paid honeycomb/outer-wall piece |
 | `gear_crafted` | `craft_decided` | spawn exactly `quantity` of `item_shortname` into the AI or base storage |
 
+New declared-AI avatars spawn at the server's vanilla beach spawn point
+(`ServerMgr.FindSpawnPoint`, with `SpawnHandler.GetSpawnPoint` as fallback) when
+`Spawn on beach` is enabled. The executor clears the prefab/NPC loadout and then
+places only `rock` and `torch` in the AI's belt, matching a fresh Rust player. Set the prefab to a player-derived NPC
+such as the default scientist; an entity without a `PlayerInventory` is rejected
+rather than spawned in the wrong biome. Operator-configured `Spawn x/y/z` is
+only a legacy/custom-map fallback when beach spawning is disabled.
+
 Adaptive actions carry `declared_ai: true`, the exact `costs` already deducted by
 the simulation, a stable top-level `command_id` (also mirrored in the payload), and a `reason` (`defensive_core_upgrade`,
 `defensive_door_upgrade`, `builder_growth`, `vengeful_grudge`,

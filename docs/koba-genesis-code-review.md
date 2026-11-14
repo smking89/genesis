@@ -610,14 +610,13 @@ key only when an older event has no command id.
 
 ### Static compile review
 
-The C# source and stub project were reviewed manually because this host has no
-.NET SDK, Mono compiler or Oxide/Rust assemblies. The executor's use of `OwnerID`,
-`BuildingBlock.UpgradeToGrade`, `StorageContainer.inventory.Insert`,
+The C# source and stub project were reviewed against the local Rust server
+assemblies and a .NET 8 build. The executor's use of `OwnerID`,
+`BuildingBlock.SetGrade`/`UpdateGrade`, `ItemContainer.GiveItem`,
 `ItemManager.CreateByName`, `BaseNetworkable.serverEntities`, `File` and Newtonsoft
-JSON is internally consistent with `plugin/compile/Stubs.cs`. The stub build would
-still not prove that those members match the target Rust build, so a real
-target-server compile remains mandatory. No syntax-error claim is made beyond the
-source review.
+JSON is internally consistent with `plugin/compile/Stubs.cs`. The real-assembly
+compile succeeds against the local server assemblies; a live server run and the
+staging smoke test remain mandatory before deployment.
 
 ### Residual risks
 

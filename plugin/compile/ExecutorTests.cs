@@ -29,6 +29,7 @@ internal static class ExecutorTests
             CraftInsertion(root);
             CraftDropFallback(root);
             ActionAckPosted(root);
+            BeachSpawnAndStarterItems(root);
         }
         finally
         {
@@ -164,6 +165,38 @@ internal static class ExecutorTests
         }
     }
 
+    private static void BeachSpawnAndStarterItems(string root)
+    {
+        var agent = NewAgent(Path.Combine(root, "spawn.jsonl"), ownerId: 7, allowUnowned: false);
+        var config = Get(agent, "config");
+        Set(config, "SpawnOnBeach", true);
+        Set(config, "StarterItems", new List<string> { "rock", "torch" });
+        ServerMgr.BeachSpawn = new Vector3(321f, 2f, 123f);
+        GameManager.EntityFactory = (prefab, position, rotation) =>
+        {
+            var spawned = new BasePlayer { OwnerID = 7 };
+            spawned.inventory.containerBelt.items.Add(new Item { amount = 1, shortname = "pistol" });
+            return spawned;
+        };
+        ItemManager.ItemFactory = (shortname, amount) => new Item { amount = amount, shortname = shortname };
+
+        var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+        var player = Activator.CreateInstance(playerType);
+        Set(player, "AiPlayerId", "ai:spawn");
+        Set(player, "DeclaredAi", true);
+        Set(player, "Status", "online");
+        var entity = InvokeResult(agent, "CreateAvatar", player) as BaseEntity;
+        var basePlayer = entity as BasePlayer;
+        Check("avatar spawns at the server beach point",
+            entity != null
+            && Math.Abs(entity.transform.position.x - 321f) < 0.01f
+            && Math.Abs(entity.transform.position.y - 2f) < 0.01f
+            && Math.Abs(entity.transform.position.z - 123f) < 0.01f);
+        Check("new AI starts with rock and torch in the belt",
+            basePlayer != null
+            && basePlayer.inventory.containerBelt.items.Select(item => item.shortname).SequenceEqual(new[] { "rock", "torch" }));
+    }
+
     private static BuildingBlock NewBlock(ulong ownerId)
     {
         var block = new BuildingBlock { OwnerID = ownerId };
@@ -251,6 +284,12 @@ internal static class ExecutorTests
         list.Add(item);
         var method = typeof(KobaGenesisAgent).GetMethod("ExecuteAdaptiveActions", BindingFlags.Instance | BindingFlags.NonPublic);
         method.Invoke(agent, new object[] { list });
+    }
+
+    private static object InvokeResult(object target, string name, params object[] args)
+    {
+        var method = target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        return method.Invoke(target, args);
     }
 
     private static void InvokePrivate(object target, string name)
