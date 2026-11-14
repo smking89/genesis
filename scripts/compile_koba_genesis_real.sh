@@ -12,6 +12,7 @@ required=(
   UnityEngine.dll
   UnityEngine.CoreModule.dll
   Facepunch.UnityEngine.dll
+  Facepunch.System.dll
   Rust.Data.dll
 )
 

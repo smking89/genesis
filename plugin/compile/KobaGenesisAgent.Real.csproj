@@ -41,6 +41,9 @@
     <Reference Include="Facepunch.UnityEngine">
       <HintPath>$(KobaRustDllDir)/Facepunch.UnityEngine.dll</HintPath>
     </Reference>
+    <Reference Include="Facepunch.System">
+      <HintPath>$(KobaRustDllDir)/Facepunch.System.dll</HintPath>
+    </Reference>
   </ItemGroup>
 
 </Project>

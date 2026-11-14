@@ -529,6 +529,10 @@ def test_game_side_agent_source_reconciles_declared_ai() -> None:
     assert "RespawnSeconds" in source
     assert "RespawnAvatars" in source
     assert "player.IsDead()" in source
+    assert "CombatAvatars" in source
+    assert "OnEntityDeath" in source
+    assert "ai_died" in source
+    assert "GenesisEventUrl" in source
 
 
 def test_http_adapter_posts_contract_and_token() -> None:

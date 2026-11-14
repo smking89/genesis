@@ -166,6 +166,35 @@ respawn at the beach after `Respawn seconds` (default 5), with the same starter
 loadout. The respawn timer runs every second, independent of snapshot writes, so
 a server-side death does not require a new snapshot before the AI returns.
 
+When `Combat enabled` is true (the default), an avatar acquires the nearest
+connected non-NPC player within `Aggro range`, moves toward them, and applies
+server-side `DamageType.Blunt` melee damage every `Combat interval seconds` once
+inside `Combat range`. This uses the live `BaseCombatEntity.Hurt` path, so normal
+damage, death and kill credit rules apply. The attacker starts with the rock and
+torch loadout and remains a killable `BasePlayer` avatar.
+
+With `Report AI deaths` enabled, the bridge reports deaths to GENESIS:
+
+```http
+POST /v1/event
+Authorization: Bearer <operator-token>
+Content-Type: application/json
+
+{"kind": "ai_died", "actor": "ai:001", "target": "human:76561198000000000",
+ "server_id": "na-main", "visibility": "public", "payload": {
+   "ai_id": "ai:001", "killed_by": "human:76561198000000000",
+   "killer_id": 76561198000000000, "killer_name": "Raider",
+   "death_cause": "combat", "position": [112.5, 8.0, -44.2]}}
+```
+
+When the AI kills a human, the bridge reports `ai_killed_human` with the victim
+id/name, rock weapon and damage in the payload. Set `Genesis event URL` and
+`Genesis event token`; they fall back to the action acknowledgement URL/token,
+with the event URL derived when the acknowledgement URL ends in
+`/v1/action/ack`. Death reports are also emitted from the one-second death poll
+when a server death hook is unavailable, with `killed_by: "world"` if no killer
+is known.
+
 Adaptive actions carry `declared_ai: true`, the exact `costs` already deducted by
 the simulation, a stable top-level `command_id` (also mirrored in the payload), and a `reason` (`defensive_core_upgrade`,
 `defensive_door_upgrade`, `builder_growth`, `vengeful_grudge`,

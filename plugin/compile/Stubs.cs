@@ -509,6 +509,12 @@ namespace Oxide.Plugins
     public class BaseCombatEntity : BaseEntity
     {
         public float health = 100f;
+
+        public void Hurt(float amount, Rust.DamageType type = Rust.DamageType.Generic, BaseEntity attacker = null, bool useProtection = true)
+        {
+            health -= amount;
+            if (health <= 0f && this is BasePlayer player) player.Dead = true;
+        }
     }
 
     public class HackableLockedCrate : BaseCombatEntity
@@ -533,7 +539,7 @@ namespace Oxide.Plugins
 
     public class BasePlayer : BaseCombatEntity
     {
-        public static IEnumerable<BasePlayer> activePlayerList { get; } = Array.Empty<BasePlayer>();
+        public static IEnumerable<BasePlayer> activePlayerList { get; set; } = Array.Empty<BasePlayer>();
 
         public static BasePlayer FindByID(ulong userId) => null;
 
@@ -700,6 +706,12 @@ namespace Oxide.Plugins
 
 namespace Rust
 {
+    public enum DamageType
+    {
+        Generic,
+        Blunt,
+    }
+
     public class Signage : Oxide.Plugins.BaseEntity
     {
         public string text = "";

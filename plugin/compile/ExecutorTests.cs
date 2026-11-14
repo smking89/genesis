@@ -31,6 +31,8 @@ internal static class ExecutorTests
             ActionAckPosted(root);
             BeachSpawnAndStarterItems(root);
             DeathAndRespawn(root);
+            AiCombatKillsHuman(root);
+            AiDeathReported(root);
         }
         finally
         {
@@ -250,6 +252,129 @@ internal static class ExecutorTests
         Check("respawned AI starts with rock and torch only",
             second != null
             && second.inventory.containerBelt.items.Select(item => item.shortname).SequenceEqual(new[] { "rock", "torch" }));
+    }
+
+    private static void AiCombatKillsHuman(string root)
+    {
+        var agent = NewAgent(Path.Combine(root, "combat.jsonl"), ownerId: 7, allowUnowned: false);
+        var config = Get(agent, "config");
+        Set(config, "SpawnOnBeach", true);
+        Set(config, "CombatEnabled", true);
+        Set(config, "CombatRange", 3f);
+        Set(config, "AggroRange", 12f);
+        Set(config, "CombatDamage", 60f);
+        Set(config, "CombatIntervalSeconds", 0.25f);
+        Set(config, "StarterItems", new List<string> { "rock", "torch" });
+        ServerMgr.BeachSpawn = new Vector3(10f, 2f, 10f);
+        GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
+        ItemManager.ItemFactory = (shortname, amount) => new Item { amount = amount, shortname = shortname };
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+
+        var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+        var player = Activator.CreateInstance(playerType);
+        Set(player, "AiPlayerId", "ai:combat");
+        Set(player, "ServerId", "na-main");
+        Set(player, "DeclaredAi", true);
+        Set(player, "Status", "online");
+        var listType = typeof(List<>).MakeGenericType(playerType);
+        var players = (IList)Activator.CreateInstance(listType);
+        players.Add(player);
+        InvokeResult(agent, "Reconcile", players);
+
+        var avatars = (IDictionary)Get(agent, "avatars");
+        var avatar = avatars["ai:combat"];
+        var attacker = (BasePlayer)Get(avatar, "Entity");
+        var victim = new BasePlayer
+        {
+            userID = 76561198000000001UL,
+            displayName = "Raider",
+            IsNpc = false,
+            IsConnected = true,
+            health = 40f,
+        };
+        victim.transform.position = attacker.transform.position;
+        BasePlayer.activePlayerList = new BasePlayer[] { victim };
+
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI attacks a nearby human", victim.health < 40f || victim.IsDead());
+        Check("AI can kill a nearby human", victim.IsDead());
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+    }
+
+    private static void AiDeathReported(string root)
+    {
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+
+        using (var listener = new HttpListener())
+        {
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            listener.Start();
+            string body = null;
+            string authorization = null;
+            var received = new ManualResetEventSlim();
+            var server = Task.Run(() =>
+            {
+                try
+                {
+                    var context = listener.GetContext();
+                    authorization = context.Request.Headers["Authorization"];
+                    using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8))
+                    {
+                        body = reader.ReadToEnd();
+                    }
+                    context.Response.StatusCode = 200;
+                    context.Response.Close();
+                }
+                catch
+                {
+                    // Listener shutdown is expected after the assertion window.
+                }
+                finally
+                {
+                    received.Set();
+                }
+            });
+
+            var agent = NewAgent(Path.Combine(root, "death.jsonl"), ownerId: 7, allowUnowned: false);
+            var config = Get(agent, "config");
+            Set(config, "GenesisEventUrl", $"http://127.0.0.1:{port}/v1/event");
+            Set(config, "GenesisEventToken", "event-token");
+            Set(config, "ReportAiDeaths", true);
+            Set(config, "ActionAckTimeoutSeconds", 3);
+            Set(config, "SpawnOnBeach", true);
+            Set(config, "StarterItems", new List<string> { "rock", "torch" });
+            ServerMgr.BeachSpawn = new Vector3(5f, 2f, 5f);
+            GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
+            ItemManager.ItemFactory = (shortname, amount) => new Item { amount = amount, shortname = shortname };
+
+            var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+            var player = Activator.CreateInstance(playerType);
+            Set(player, "AiPlayerId", "ai:death");
+            Set(player, "ServerId", "na-main");
+            Set(player, "DeclaredAi", true);
+            Set(player, "Status", "online");
+            var listType = typeof(List<>).MakeGenericType(playerType);
+            var players = (IList)Activator.CreateInstance(listType);
+            players.Add(player);
+            InvokeResult(agent, "Reconcile", players);
+
+            var avatars = (IDictionary)Get(agent, "avatars");
+            var avatar = avatars["ai:death"];
+            var entity = (BasePlayer)Get(avatar, "Entity");
+            var killer = new BasePlayer { userID = 76561198000000002UL, displayName = "Raider" };
+            var info = new HitInfo { InitiatorPlayer = killer };
+            InvokeResult(agent, "OnEntityDeath", entity, info);
+
+            Check("AI death report is posted", received.Wait(3000));
+            Check("AI death report carries the operator token", authorization == "Bearer event-token");
+            Check("AI death report names the AI", body != null && body.Contains("\"kind\":\"ai_died\"") && body.Contains("\"actor\":\"ai:death\""));
+            Check("AI death report names the killer", body != null && body.Contains("\"killed_by\":\"human:76561198000000002\""));
+            server.Wait(1000);
+            listener.Stop();
+        }
     }
 
     private static BuildingBlock NewBlock(ulong ownerId)

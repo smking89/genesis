@@ -31,6 +31,11 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
     "Spawn on beach": true,
     "Starter items": ["rock", "torch"],
      "Respawn seconds": 5,
+     "Combat enabled": true,
+     "Combat range": 3,
+     "Aggro range": 12,
+     "Combat damage": 12,
+     "Combat interval seconds": 1.5,
      "Maximum avatars": 32,
      "Movement meters per second": 1.5,
     "Chat prefix": "[AI] ",
@@ -46,6 +51,9 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
     "Action acknowledgement URL": "",
     "Action acknowledgement token": "",
     "Action acknowledgement timeout seconds": 4,
+    "Report AI deaths": true,
+    "Genesis event URL": "",
+    "Genesis event token": "",
     "Require signed commands": false,
     "Command signing secret": "",
     "Command max age seconds": 60,
@@ -72,6 +80,14 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
 - Detects killed or destroyed AI avatars, waits `Respawn seconds` (default 5),
   then respawns them at the beach with the same starter kit. A one-second
   respawn timer runs independently of snapshot writes.
+- Fights nearby connected human players within `Aggro range`, closes to
+  `Combat range`, and deals `Combat damage` every `Combat interval seconds`.
+  The AI is also killable by players; no fake Steam identity is created.
+- Reports `ai_died` events to `Genesis event URL` with the AI id, killer id/name,
+  death cause and position, and reports `ai_killed_human` for kills made by the
+  AI. The event token falls back to the action acknowledgement token, and the
+  event URL is derived from an action acknowledgement URL ending in
+  `/v1/action/ack` when it is not set explicitly.
 - Moves avatars toward deterministic points near their beach spawn point.
 - Removes avatars when the player goes offline or leaves this server.
 - When `Execute adaptive actions` is true, consumes resource-paid
@@ -154,13 +170,16 @@ This plugin is deliberately a starter bridge, not a complete AI-player client:
   player-derived prefab (for example `NPCPlayer`/`BasePlayer`). A non-player
   prefab is rejected rather than silently spawning inland. Custom maps with no
   standard spawn points reject the spawn and log a warning.
-- It does not drive combat, quests or platform presence.
+- Combat is a simple server-side melee attack against the nearest connected
+  non-NPC player; it does not pathfind through a navmesh or drive weapon
+  animations.
+- It does not drive quests or platform presence.
 - The action executor is intentionally conservative: door targets, honeycomb
   geometry and exact base-piece placement need target-server validation.
 - Acknowledgement POSTs are fire-and-forget; there is no durable retry outbox if
   the service is offline. The local receipt is retained for audit.
-- It is stub-compiled only. The real Rust/Oxide assemblies and a live server are
-  required before deployment.
+- The stub harness and the real Rust/Oxide assembly build pass locally; a live
+  server remains required before deployment.
 - The snapshot file must be produced atomically; GENESIS's local adapter already
   writes through a temporary file and rename.
 

@@ -10,6 +10,7 @@ using System.Threading;
 using Newtonsoft.Json;
 using Oxide.Core;
 using Oxide.Plugins;
+using Rust;
 using UnityEngine;
 
 namespace Oxide.Plugins
@@ -27,6 +28,7 @@ namespace Oxide.Plugins
         private readonly HashSet<string> executedActions = new HashSet<string>();
         private readonly HashSet<string> seenNonces = new HashSet<string>();
         private readonly System.Random random = new System.Random(7331);
+        private bool unloading;
         private static readonly HttpClient ackClient = new HttpClient();
 
         private class Configuration
@@ -42,6 +44,11 @@ namespace Oxide.Plugins
             [JsonProperty("Spawn on beach")] public bool SpawnOnBeach = true;
             [JsonProperty("Starter items")] public List<string> StarterItems = new List<string> { "rock", "torch" };
             [JsonProperty("Respawn seconds")] public float RespawnSeconds = 5f;
+            [JsonProperty("Combat enabled")] public bool CombatEnabled = true;
+            [JsonProperty("Combat range")] public float CombatRange = 3f;
+            [JsonProperty("Aggro range")] public float AggroRange = 12f;
+            [JsonProperty("Combat damage")] public float CombatDamage = 12f;
+            [JsonProperty("Combat interval seconds")] public float CombatIntervalSeconds = 1.5f;
             [JsonProperty("Maximum avatars")] public int MaxAvatars = 32;
             [JsonProperty("Movement meters per second")] public float MoveSpeed = 1.5f;
             [JsonProperty("Chat prefix")] public string ChatPrefix = "[AI] ";
@@ -57,6 +64,9 @@ namespace Oxide.Plugins
             [JsonProperty("Action acknowledgement URL")] public string ActionAckUrl = "";
             [JsonProperty("Action acknowledgement token")] public string ActionAckToken = "";
             [JsonProperty("Action acknowledgement timeout seconds")] public int ActionAckTimeoutSeconds = 4;
+            [JsonProperty("Report AI deaths")] public bool ReportAiDeaths = true;
+            [JsonProperty("Genesis event URL")] public string GenesisEventUrl = "";
+            [JsonProperty("Genesis event token")] public string GenesisEventToken = "";
             [JsonProperty("Require signed commands")] public bool RequireSignedCommands = false;
             [JsonProperty("Command signing secret")] public string CommandSigningSecret = "";
             [JsonProperty("Command max age seconds")] public int CommandMaxAgeSeconds = 60;
@@ -118,6 +128,9 @@ namespace Oxide.Plugins
             public Vector3 Target;
             public Vector3 Home;
             public DateTime RespawnAtUtc = DateTime.MinValue;
+            public DateTime NextAttackUtc = DateTime.MinValue;
+            public bool DeathReported;
+            public bool SuppressDeathReport;
         }
 
         public class ActionReceipt
@@ -164,6 +177,10 @@ namespace Oxide.Plugins
             if (config.SpawnRadius < 4f) config.SpawnRadius = 4f;
             if (config.StarterItems == null) config.StarterItems = new List<string> { "rock", "torch" };
             if (config.RespawnSeconds < 0f) config.RespawnSeconds = 0f;
+            if (config.CombatRange < 1f) config.CombatRange = 1f;
+            if (config.AggroRange < config.CombatRange) config.AggroRange = config.CombatRange;
+            if (config.CombatDamage <= 0f) config.CombatDamage = 12f;
+            if (config.CombatIntervalSeconds < 0.25f) config.CombatIntervalSeconds = 0.25f;
             if (config.MoveSpeed <= 0f) config.MoveSpeed = 1.5f;
             if (config.MaxActionDistance <= 0f) config.MaxActionDistance = 6f;
             if (string.IsNullOrEmpty(config.ExpansionPrefab)) config.ExpansionPrefab = "assets/prefabs/building core/foundation/foundation.prefab";
@@ -171,6 +188,15 @@ namespace Oxide.Plugins
             if (string.IsNullOrEmpty(config.ActionReceiptFile)) config.ActionReceiptFile = "KobaGenesis/action-receipts.jsonl";
             if (config.ActionReceiptMaxBytes < 4096) config.ActionReceiptMaxBytes = 4096;
             if (config.ActionAckTimeoutSeconds < 1) config.ActionAckTimeoutSeconds = 4;
+            if (string.IsNullOrEmpty(config.GenesisEventUrl) && !string.IsNullOrEmpty(config.ActionAckUrl))
+            {
+                const string ackSuffix = "/v1/action/ack";
+                if (config.ActionAckUrl.EndsWith(ackSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    config.GenesisEventUrl = config.ActionAckUrl.Substring(0, config.ActionAckUrl.Length - ackSuffix.Length) + "/v1/event";
+                }
+            }
+            if (string.IsNullOrEmpty(config.GenesisEventToken)) config.GenesisEventToken = config.ActionAckToken;
             if (config.CommandMaxAgeSeconds < 1) config.CommandMaxAgeSeconds = 60;
             if (config.AllowedActionTargets == null) config.AllowedActionTargets = new List<string>();
             if (config.AuthorizedTeamIds == null) config.AuthorizedTeamIds = new List<ulong>();
@@ -191,13 +217,16 @@ namespace Oxide.Plugins
             timer.Every(2f, ScanSnapshot);
             timer.Every(1f, MoveAvatars);
             timer.Every(1f, RespawnAvatars);
+            timer.Every(1f, CombatAvatars);
             Puts($"KobaGenesisAgent ready: watching {snapshotPath} for server {config.ServerId}.");
         }
 
         private void Unload()
         {
+            unloading = true;
             foreach (var avatar in avatars.Values)
             {
+                if (avatar != null) avatar.SuppressDeathReport = true;
                 if (avatar?.Entity != null && !avatar.Entity.IsDestroyed) avatar.Entity.Kill();
             }
             avatars.Clear();
@@ -263,6 +292,7 @@ namespace Oxide.Plugins
             {
                 if (keep.Contains(id)) continue;
                 var avatar = avatars[id];
+                if (avatar != null) avatar.SuppressDeathReport = true;
                 if (avatar?.Entity != null && !avatar.Entity.IsDestroyed) avatar.Entity.Kill();
                 avatars.Remove(id);
             }
@@ -297,7 +327,15 @@ namespace Oxide.Plugins
             {
                 var avatar = avatars[id];
                 if (!NeedsRespawn(avatar)) continue;
-                if (avatar.RespawnAtUtc == DateTime.MinValue) ScheduleRespawn(avatar, id);
+                if (avatar.RespawnAtUtc == DateTime.MinValue)
+                {
+                    ScheduleRespawn(avatar, id);
+                    if (!avatar.DeathReported)
+                    {
+                        avatar.DeathReported = true;
+                        SendAiDeath(id, avatar, null);
+                    }
+                }
                 if (DateTime.UtcNow < avatar.RespawnAtUtc) continue;
 
                 BridgePlayer player;
@@ -310,6 +348,160 @@ namespace Oxide.Plugins
                 }
                 avatars[id] = replacement;
                 if (config.Verbose) Puts($"[KOBA AI] respawned {id} on the beach.");
+            }
+        }
+
+        private void OnEntityDeath(BaseCombatEntity entity, HitInfo info)
+        {
+            if (unloading || entity == null) return;
+            var player = entity as BasePlayer;
+            if (player == null) return;
+            foreach (var pair in avatars)
+            {
+                if (!ReferenceEquals(pair.Value?.Entity, player)) continue;
+                HandleAvatarDeath(pair.Key, pair.Value, info?.InitiatorPlayer);
+                return;
+            }
+        }
+
+        private void HandleAvatarDeath(string aiId, Avatar avatar, BasePlayer killer)
+        {
+            if (avatar == null || avatar.SuppressDeathReport) return;
+            ScheduleRespawn(avatar, aiId);
+            if (avatar.DeathReported) return;
+            avatar.DeathReported = true;
+            SendAiDeath(aiId, avatar, killer);
+        }
+
+        private void CombatAvatars()
+        {
+            if (!config.CombatEnabled || unloading) return;
+            var now = DateTime.UtcNow;
+            var avatarEntities = new HashSet<BaseEntity>();
+            foreach (var avatar in avatars.Values)
+            {
+                if (avatar?.Entity != null) avatarEntities.Add(avatar.Entity);
+            }
+            foreach (var pair in avatars)
+            {
+                var avatar = pair.Value;
+                var attacker = avatar?.Entity as BasePlayer;
+                if (attacker == null || attacker.IsDestroyed || attacker.IsDead()) continue;
+                var target = FindCombatTarget(attacker, avatarEntities);
+                if (target == null) continue;
+
+                var distance = Vector3.Distance(attacker.transform.position, target.transform.position);
+                avatar.Target = target.transform.position;
+                if (distance > config.CombatRange || now < avatar.NextAttackUtc) continue;
+
+                avatar.NextAttackUtc = now.AddSeconds(config.CombatIntervalSeconds);
+                target.Hurt(config.CombatDamage, DamageType.Blunt, attacker, true);
+                if (config.Verbose) Puts($"[KOBA AI] {pair.Key} hit {target.displayName} for {config.CombatDamage:0.#}.");
+                if (target.IsDead()) ReportAiKill(pair.Key, target);
+            }
+        }
+
+        private BasePlayer FindCombatTarget(BasePlayer attacker, HashSet<BaseEntity> avatarEntities)
+        {
+            BasePlayer best = null;
+            var bestDistance = float.MaxValue;
+            var players = BasePlayer.activePlayerList;
+            if (players == null) return null;
+            var position = attacker.transform.position;
+            foreach (var candidate in players)
+            {
+                if (candidate == null || candidate == attacker || candidate.IsNpc
+                    || candidate.IsDead() || !candidate.IsConnected
+                    || avatarEntities.Contains(candidate)) continue;
+                ulong candidateId = candidate.userID;
+                if (candidateId == 0) continue;
+                var distance = Vector3.Distance(position, candidate.transform.position);
+                if (distance > config.AggroRange || distance >= bestDistance) continue;
+                best = candidate;
+                bestDistance = distance;
+            }
+            return best;
+        }
+
+        private void ReportAiKill(string aiId, BasePlayer victim)
+        {
+            if (victim == null || !config.ReportAiDeaths) return;
+            ulong victimId = victim.userID;
+            var payload = new Dictionary<string, object>
+            {
+                ["ai_id"] = aiId,
+                ["victim_id"] = victimId,
+                ["victim_name"] = victim.displayName ?? "",
+                ["weapon"] = "rock",
+                ["damage"] = config.CombatDamage,
+            };
+            QueueGenesisEvent("ai_killed_human", aiId, "human:" + victimId, payload);
+        }
+
+        private void SendAiDeath(string aiId, Avatar avatar, BasePlayer killer)
+        {
+            if (!config.ReportAiDeaths) return;
+            var position = avatar?.Entity != null ? avatar.Entity.transform.position : Vector3.zero;
+            ulong killerId = 0UL;
+            if (killer != null) killerId = killer.userID;
+            var payload = new Dictionary<string, object>
+            {
+                ["ai_id"] = aiId,
+                ["killed_by"] = killer != null ? "human:" + killerId : "world",
+                ["killer_id"] = killerId,
+                ["killer_name"] = killer?.displayName ?? "",
+                ["death_cause"] = killer != null ? "combat" : "world",
+                ["position"] = new[] { position.x, position.y, position.z },
+            };
+            QueueGenesisEvent("ai_died", aiId, killer != null ? "human:" + killerId : "world", payload);
+        }
+
+        private void QueueGenesisEvent(string kind, string actor, string target, Dictionary<string, object> payload)
+        {
+            if (string.IsNullOrEmpty(config.GenesisEventUrl)) return;
+            var body = new Dictionary<string, object>
+            {
+                ["kind"] = kind,
+                ["actor"] = actor ?? "",
+                ["target"] = target ?? "",
+                ["server_id"] = config.ServerId ?? "",
+                ["visibility"] = "public",
+                ["payload"] = payload ?? new Dictionary<string, object>(),
+            };
+            var url = config.GenesisEventUrl;
+            var token = config.GenesisEventToken;
+            var timeout = Math.Max(1, config.ActionAckTimeoutSeconds);
+            ThreadPool.QueueUserWorkItem(_ => PostGenesisEvent(url, token, timeout, body));
+        }
+
+        private void PostGenesisEvent(string url, string token, int timeoutSeconds, Dictionary<string, object> payload)
+        {
+            try
+            {
+                using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds)))
+                using (var request = new HttpRequestMessage(HttpMethod.Post, url))
+                {
+                    request.Content = new StringContent(
+                        JsonConvert.SerializeObject(payload),
+                        Encoding.UTF8,
+                        "application/json"
+                    );
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                    }
+                    using (var response = ackClient.SendAsync(request, cancellation.Token).GetAwaiter().GetResult())
+                    {
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            PrintWarning($"KobaGenesisAgent event report returned HTTP {(int)response.StatusCode}.");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                PrintWarning($"KobaGenesisAgent event report failed: {ex.Message}");
             }
         }
 
