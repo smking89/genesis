@@ -181,8 +181,8 @@ Attacks use the equipped active item rather than a synthetic blunt hit. Melee
 weapons (rock, torch) build a real `HitInfo` and call `BaseMelee.DoAttackShared`,
 so weapon damage, condition wear, hit effects and sounds follow the server's
 normal path. Ranged weapons call `BaseProjectile.ServerUse` after aiming the
-avatar's eyes; an empty `primaryMagazine` triggers `Starter ammo` replenishment when
-configured, then `ServerReload`. This
+avatar's eyes; an empty `primaryMagazine` is reloaded from `Starter ammo` when
+configured, consuming the reserve and leaving an exhausted reserve empty. This
 keeps future guns on the real ammo, reload, durability and projectile path. The
 AI remains a killable `BasePlayer` avatar.
 

@@ -7,6 +7,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 
 namespace Newtonsoft.Json
@@ -851,6 +852,7 @@ namespace Oxide.Plugins
         public ItemId uid;
         public int amount;
         public string shortname;
+        public ItemDefinition info;
         public BaseEntity HeldEntity;
         public bool Dropped;
         public Vector3 DropPosition;
@@ -896,9 +898,30 @@ namespace Oxide.Plugins
         public ItemContainer containerBelt { get; } = new ItemContainer();
         public ItemContainer containerMain { get; } = new ItemContainer();
 
-        public int GetAmount(int itemid) => 0;
+        public int GetAmount(int itemid)
+            => containerMain.items.Where(i => i.info != null && i.info.itemid == itemid).Sum(i => i.amount)
+               + containerBelt.items.Where(i => i.info != null && i.info.itemid == itemid).Sum(i => i.amount);
 
-        public int Take(ItemContainer container, int itemid, int amount) => 0;
+        public int Take(ItemContainer container, int itemid, int amount)
+        {
+            var remaining = Math.Max(0, amount);
+            var taken = 0;
+            foreach (var item in containerMain.items.Concat(containerBelt.items).ToList())
+            {
+                if (remaining <= 0) break;
+                if (item.info == null || item.info.itemid != itemid) continue;
+                var take = Math.Min(item.amount, remaining);
+                item.amount -= take;
+                taken += take;
+                remaining -= take;
+                if (item.amount <= 0)
+                {
+                    containerMain.items.Remove(item);
+                    containerBelt.items.Remove(item);
+                }
+            }
+            return taken;
+        }
 
         public bool GiveItem(Item item, ItemContainer container = null)
             => (container ?? containerBelt).Insert(item);

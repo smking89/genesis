@@ -414,10 +414,23 @@ internal static class ExecutorTests
         GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
         ItemManager.ItemFactory = (shortname, amount) =>
         {
-            var item = new Item { amount = amount, shortname = shortname };
+            var item = new Item
+            {
+                amount = amount,
+                shortname = shortname,
+                info = new ItemDefinition { itemid = shortname == "ammo.rifle" ? 1 : 2, shortname = shortname },
+            };
             if (shortname == "rifle")
             {
-                item.HeldEntity = new BaseProjectile { ShortPrefabName = shortname };
+                item.HeldEntity = new BaseProjectile
+                {
+                    ShortPrefabName = shortname,
+                    primaryMagazine = new Magazine
+                    {
+                        capacity = 30,
+                        ammoType = new ItemDefinition { itemid = 1, shortname = "ammo.rifle" },
+                    },
+                };
             }
             return item;
         };
@@ -455,6 +468,15 @@ internal static class ExecutorTests
         Check("AI receives starter ammo", starterAmmo > 0);
         Check("AI fires an equipped projectile", projectile != null && projectile.ShotsFired > 0);
         Check("AI reloads an empty equipped projectile", projectile != null && projectile.ReloadCount > 0);
+        Check("AI consumes reserve ammo on reload", attacker.inventory.GetAmount(1) == 30);
+        var attack = typeof(KobaGenesisAgent).GetMethod("AttackWithWeapon", BindingFlags.Instance | BindingFlags.NonPublic);
+        projectile.primaryMagazine.contents = 0;
+        attack.Invoke(agent, new object[] { attacker, victim });
+        Check("AI consumes the final reserve stack", attacker.inventory.GetAmount(1) == 0);
+        var reloadsAtEmpty = projectile.ReloadCount;
+        projectile.primaryMagazine.contents = 0;
+        attack.Invoke(agent, new object[] { attacker, victim });
+        Check("AI does not refill an exhausted reserve", attacker.inventory.GetAmount(1) == 0 && projectile.ReloadCount == reloadsAtEmpty);
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
     }
 

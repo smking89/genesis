@@ -790,8 +790,7 @@ namespace Oxide.Plugins
                 AimAt(attacker, target);
                 if (projectile.primaryMagazine != null && projectile.primaryMagazine.contents <= 0)
                 {
-                    EnsureAmmo(attacker, projectile);
-                    projectile.ServerReload();
+                    ReloadFromReserve(attacker, projectile);
                 }
                 projectile.ServerUse(HeldEntityServerUseParams.Default);
                 return name;
@@ -799,15 +798,27 @@ namespace Oxide.Plugins
             return null;
         }
 
-        private void EnsureAmmo(BasePlayer attacker, BaseProjectile projectile)
+        private void ReloadFromReserve(BasePlayer attacker, BaseProjectile projectile)
         {
-            var ammoType = projectile?.primaryMagazine?.ammoType;
-            if (ammoType == null || attacker?.inventory == null) return;
-            if (attacker.inventory.GetAmount(ammoType.itemid) > 0) return;
-            var amount = 0;
-            if (config.StarterAmmo == null || !config.StarterAmmo.TryGetValue(ammoType.shortname ?? "", out amount) || amount <= 0) return;
-            var ammo = ItemManager.CreateByName(ammoType.shortname, amount);
-            if (ammo != null) attacker.inventory.GiveItem(ammo, attacker.inventory.containerMain);
+            var magazine = projectile?.primaryMagazine;
+            if (magazine == null) return;
+            if (attacker?.inventory == null) return;
+            var ammoType = magazine.ammoType;
+            if (ammoType == null)
+            {
+                projectile.ServerReload();
+                return;
+            }
+
+            var wanted = Math.Min(magazine.capacity - magazine.contents, attacker.inventory.GetAmount(ammoType.itemid));
+            if (wanted <= 0) return;
+
+            var before = magazine.contents;
+            projectile.ServerReload();
+            // NPC reloads can fill the magazine without removing reserve ammo; reconcile the
+            // requested rounds so configured ammo is finite instead of an infinite reserve.
+            var taken = attacker.inventory.Take(null, ammoType.itemid, wanted);
+            if (taken > 0) magazine.contents = Math.Min(magazine.capacity, before + taken);
         }
 
         private static HitInfo BuildMeleeHit(BasePlayer attacker, BasePlayer target, HeldEntity held)

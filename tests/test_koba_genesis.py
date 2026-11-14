@@ -525,7 +525,7 @@ def test_game_side_agent_source_reconciles_declared_ai() -> None:
     assert "ServerMgr.FindSpawnPoint" in source
     assert "StarterItems" in source
     assert "StarterAmmo" in source
-    assert "EnsureAmmo" in source
+    assert "ReloadFromReserve" in source
     assert 'JsonProperty("Starter items", ObjectCreationHandling = ObjectCreationHandling.Replace)' in source
     assert 'JsonProperty("Starter ammo", ObjectCreationHandling = ObjectCreationHandling.Replace)' in source
     assert '"rock", "torch"' in source

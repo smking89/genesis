@@ -110,7 +110,8 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
   missing navigator falls back to the legacy direct move.
 - Attacks with the equipped active item: melee weapons use
   `BaseMelee.DoAttackShared`/`HitInfo`, ranged weapons use `BaseProjectile.ServerUse`,
-  and an empty magazine is reloaded from `Starter ammo` before firing. This
+  and an empty magazine is reloaded from `Starter ammo` before firing. Reloads
+  consume the configured reserve and do not refill an exhausted reserve. This
   preserves real weapon damage, durability, hit effects and sounds; `Combat damage`
   remains the legacy fallback only for the reported payload.
 - With `Require line of sight` enabled (the default), `BaseEntity.IsVisible` uses
