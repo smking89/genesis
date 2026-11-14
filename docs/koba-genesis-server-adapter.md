@@ -167,18 +167,39 @@ loadout. The respawn timer runs every second, independent of snapshot writes, so
 a server-side death does not require a new snapshot before the AI returns.
 
 When `Combat enabled` is true (the default), an avatar acquires the nearest
-connected non-NPC player within `Aggro range`, moves toward them, and applies
-server-side `DamageType.Blunt` melee damage every `Combat interval seconds` once
-inside `Combat range`. This uses the live `BaseCombatEntity.Hurt` path, so normal
-damage, death and kill credit rules apply. The attacker starts with the rock and
-torch loadout and remains a killable `BasePlayer` avatar.
+connected non-NPC player within `Aggro range`, remembers that target for
+`Aggro memory seconds`, and moves toward it every second. `Use navmesh` sends a
+`BaseNavigator` destination so terrain, walls and doorways are routed around;
+`Retreat distance` backs the avatar off when a player gets too close, and
+`Peek distance` sidesteps when line of sight is blocked. `Leash range` returns the
+avatar home when the fight strays too far, which limits spawn camping. A prefab
+without a navigator falls back to the legacy direct move.
+
+Attacks use the equipped active item rather than a synthetic blunt hit. Melee
+weapons (rock, torch) build a real `HitInfo` and call `BaseMelee.DoAttackShared`,
+so weapon damage, condition wear, hit effects and sounds follow the server's
+normal path. Ranged weapons call `BaseProjectile.ServerUse` after aiming the
+avatar's eyes; an empty `primaryMagazine` triggers `ServerReload` first. This
+keeps future guns on the real ammo, reload, durability and projectile path. The
+AI remains a killable `BasePlayer` avatar.
 
 `Require line of sight` (default true) checks the attacker-to-target eye line with
-`BaseEntity.IsVisible` before acquisition and again before damage, so terrain and
-structures block attacks. `Guard safezones` (default true) checks
-`BaseEntity.InSafeZone()` on both the attacker and target and skips acquisition
-and damage while either is inside a safezone. Both checks are operator-configurable
-for custom servers that intentionally want unrestricted NPC combat.
+`BaseEntity.IsVisible(Ray, layerMask, distance)` over world/construction layers,
+not every player entity. Results are cached per avatar for
+`Line of sight cache seconds` and raycasts are throttled, so a 32+ avatar fight
+does not raycast every target every second. `Guard safezones` (default true)
+checks `BaseEntity.InSafeZone()` on both the attacker and target and skips
+acquisition and damage while either is inside a safezone.
+
+Additional operator guards are opt-in/configurable: `Raid window` accepts a UTC
+`HH:mm-HH:mm` window (empty means always open), `PvE only` disables AI attacks,
+`Respect building privilege` skips players in a building-privilege volume,
+`Block no-respawn zones` skips monument/no-respawn volumes via
+`InNoRespawnZone()`, `Spawn protection seconds` protects a freshly spawned AI
+from outgoing and incoming damage, and `Respect teams` prevents same-team
+friendly fire. These use `BasePlayer.IsBuildingBlocked()`,
+`InNoRespawnZone()`, `currentTeam` and the snapshot's `base_team_id`; validate
+the exact monument volume on the target map before enabling them globally.
 
 With `Report AI deaths` enabled, the bridge reports deaths to GENESIS:
 
@@ -191,16 +212,20 @@ Content-Type: application/json
  "server_id": "na-main", "visibility": "public", "payload": {
    "ai_id": "ai:001", "killed_by": "human:76561198000000000",
    "killer_id": 76561198000000000, "killer_name": "Raider",
-   "death_cause": "combat", "position": [112.5, 8.0, -44.2]}}
+   "death_cause": "combat", "weapon": "rifle.ak", "loot_items": 2,
+   "damage_dealt": 34.5, "fight_duration_seconds": 6.2,
+   "position": [112.5, 8.0, -44.2]}}
 ```
 
-When the AI kills a human, the bridge reports `ai_killed_human` with the victim
-id/name, rock weapon and damage in the payload. Set `Genesis event URL` and
-`Genesis event token`; they fall back to the action acknowledgement URL/token,
-with the event URL derived when the acknowledgement URL ends in
-`/v1/action/ack`. Death reports are also emitted from the one-second death poll
-when a server death hook is unavailable, with `killed_by: "world"` if no killer
-is known.
+When the AI damages a human, the bridge reports `ai_damaged_human` at most once
+per second with the weapon, hit damage, accumulated damage and fight duration.
+When the AI kills a human, `ai_killed_human` carries the victim id/name, killer
+weapon, accumulated damage, assist ids, loot item count/loss and fight duration.
+Set `Genesis event URL` and `Genesis event token`; they fall back to the action
+acknowledgement URL/token, with the event URL derived when the acknowledgement
+URL ends in `/v1/action/ack`. Death reports are also emitted from the one-second
+death poll when a server death hook is unavailable, with `killed_by: "world"` if
+no killer is known.
 
 Adaptive actions carry `declared_ai: true`, the exact `costs` already deducted by
 the simulation, a stable top-level `command_id` (also mirrored in the payload), and a `reason` (`defensive_core_upgrade`,

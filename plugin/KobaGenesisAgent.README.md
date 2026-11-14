@@ -37,7 +37,21 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
      "Combat damage": 12,
      "Combat interval seconds": 1.5,
      "Require line of sight": true,
+     "Line of sight cache seconds": 0.75,
      "Guard safezones": true,
+     "Use navmesh": true,
+     "Navmesh speed fraction": 1,
+     "Retreat distance": 2,
+     "Peek distance": 2,
+     "Aggro memory seconds": 8,
+     "Leash range": 35,
+     "Respect teams": true,
+     "Raid window": "",
+     "PvE only": false,
+     "Respect building privilege": true,
+     "Block no-respawn zones": true,
+     "Spawn protection seconds": 10,
+     "Report combat telemetry": true,
      "Maximum avatars": 32,
      "Movement meters per second": 1.5,
     "Chat prefix": "[AI] ",
@@ -83,18 +97,31 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
   then respawns them at the beach with the same starter kit. A one-second
   respawn timer runs independently of snapshot writes.
 - Fights nearby connected human players within `Aggro range`, closes to
-  `Combat range`, and deals `Combat damage` every `Combat interval seconds`.
-  The AI is also killable by players; no fake Steam identity is created.
-- With `Require line of sight` enabled (the default), targets hidden behind
-  terrain or structures are ignored using the server's `BaseEntity.IsVisible`
-  physics check.
+  `Combat range`, peeks when line of sight is blocked, retreats inside
+  `Retreat distance`, and remembers a target briefly. `Leash range` returns the
+  avatar home when a chase strays too far, which also limits spawn camping.
+- Uses `BaseNavigator` pathfinding when `Use navmesh` is enabled, so avatars route
+  around walls and doorways instead of walking straight through geometry. A
+  missing navigator falls back to the legacy direct move.
+- Attacks with the equipped active item: melee weapons use
+  `BaseMelee.DoAttackShared`/`HitInfo`, ranged weapons use `BaseProjectile.ServerUse`,
+  and an empty magazine is reloaded before firing. This preserves real weapon
+  damage, durability, hit effects and sounds; `Combat damage` remains the legacy
+  fallback only for the reported payload.
+- With `Require line of sight` enabled (the default), `BaseEntity.IsVisible` uses
+  a world/construction layer mask and the result is cached per AI for
+  `Line of sight cache seconds`, so 32+ avatars do not raycast every target every
+  second.
 - With `Guard safezones` enabled (the default), AI neither attack from a safezone
-  nor target players standing in one, using `BaseEntity.InSafeZone`.
-- Reports `ai_died` events to `Genesis event URL` with the AI id, killer id/name,
-  death cause and position, and reports `ai_killed_human` for kills made by the
-  AI. The event token falls back to the action acknowledgement token, and the
-  event URL is derived from an action acknowledgement URL ending in
-  `/v1/action/ack` when it is not set explicitly.
+  nor target players standing in one. `Raid window` (UTC `HH:mm-HH:mm`),
+  `PvE only`, `Respect building privilege`, `Block no-respawn zones` and
+  `Spawn protection seconds` add raid-window, PvE, TC/building, monument and
+  spawn-protection guards. `Respect teams` prevents same-team friendly fire.
+- Reports `ai_died`, `ai_killed_human` and `ai_damaged_human` events to
+  `Genesis event URL` with AI/victim ids, killer weapon, damage, assists, loot
+  item count, fight duration and death position. The event token falls back to
+  the action acknowledgement token, and the event URL is derived from an action
+  acknowledgement URL ending in `/v1/action/ack` when it is not set explicitly.
 - Moves avatars toward deterministic points near their beach spawn point.
 - Removes avatars when the player goes offline or leaves this server.
 - When `Execute adaptive actions` is true, consumes resource-paid
@@ -177,9 +204,9 @@ This plugin is deliberately a starter bridge, not a complete AI-player client:
   player-derived prefab (for example `NPCPlayer`/`BasePlayer`). A non-player
   prefab is rejected rather than silently spawning inland. Custom maps with no
   standard spawn points reject the spawn and log a warning.
-- Combat is a simple server-side melee attack against the nearest connected
-  non-NPC player; it does not pathfind through a navmesh or drive weapon
-  animations.
+- Combat uses the real equipped melee/ranged path and a navmesh destination, but
+  does not drive client animations or verify every weapon-specific server
+  cooldown on a live server. Validate those on the target Rust build.
 - It does not drive quests or platform presence.
 - The action executor is intentionally conservative: door targets, honeycomb
   geometry and exact base-piece placement need target-server validation.

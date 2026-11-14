@@ -537,6 +537,28 @@ def test_game_side_agent_source_reconciles_declared_ai() -> None:
     assert "GuardSafezones" in source
     assert "IsVisible" in source
     assert "InSafeZone" in source
+    assert "BaseNavigator" in source
+    assert "SetDestination" in source
+    assert "BaseMelee" in source
+    assert "BaseProjectile" in source
+    assert "ServerReload" in source
+    assert "RaidWindow" in source
+    assert "PveOnly" in source
+    assert "RespectBuildingPrivilege" in source
+    assert "BlockNoRespawnZones" in source
+    assert "SpawnProtectionSeconds" in source
+    assert "LosCacheSeconds" in source
+    assert "LayerMask.GetMask" in source
+    assert "AggroMemorySeconds" in source
+    assert "LeashRange" in source
+    assert "RespectTeams" in source
+    assert "ReportCombatTelemetry" in source
+    assert "ai_damaged_human" in source
+    assert "fight_duration_seconds" in source
+    assert "assists" in source
+    assert "loot_items" in source
+    assert "PeekPoint" in source
+    assert "RetreatDistance" in source
 
 
 def test_http_adapter_posts_contract_and_token() -> None:

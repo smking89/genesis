@@ -33,6 +33,11 @@ internal static class ExecutorTests
             DeathAndRespawn(root);
             AiCombatKillsHuman(root);
             AiCombatGuardsLineOfSightAndSafezones(root);
+            AiUsesNavmesh(root);
+            AiUsesEquippedProjectile(root);
+            AiSpawnProtectionAndPve(root);
+            AiCachesLineOfSightAndLeashes(root);
+            AiReportsCombatTelemetry(root);
             AiDeathReported(root);
         }
         finally
@@ -265,10 +270,11 @@ internal static class ExecutorTests
         Set(config, "AggroRange", 12f);
         Set(config, "CombatDamage", 60f);
         Set(config, "CombatIntervalSeconds", 0.25f);
+        Set(config, "SpawnProtectionSeconds", 0f);
         Set(config, "StarterItems", new List<string> { "rock", "torch" });
         ServerMgr.BeachSpawn = new Vector3(10f, 2f, 10f);
         GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
-        ItemManager.ItemFactory = (shortname, amount) => new Item { amount = amount, shortname = shortname };
+        ItemManager.ItemFactory = CreateStarterItem;
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
 
         var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
@@ -285,6 +291,7 @@ internal static class ExecutorTests
         var avatars = (IDictionary)Get(agent, "avatars");
         var avatar = avatars["ai:combat"];
         var attacker = (BasePlayer)Get(avatar, "Entity");
+        var melee = attacker.inventory.containerBelt.items[0].GetHeldEntity() as BaseMelee;
         var victim = new BasePlayer
         {
             userID = 76561198000000001UL,
@@ -299,6 +306,7 @@ internal static class ExecutorTests
         InvokePrivate(agent, "CombatAvatars");
         Check("AI attacks a nearby human", victim.health < 40f || victim.IsDead());
         Check("AI can kill a nearby human", victim.IsDead());
+        Check("AI attacks through the equipped melee weapon", melee != null && melee.AttackCount > 0);
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
     }
 
@@ -312,12 +320,13 @@ internal static class ExecutorTests
         Set(config, "AggroRange", 12f);
         Set(config, "CombatDamage", 60f);
         Set(config, "CombatIntervalSeconds", 0.25f);
+        Set(config, "SpawnProtectionSeconds", 0f);
         Set(config, "RequireLineOfSight", true);
         Set(config, "GuardSafezones", true);
         Set(config, "StarterItems", new List<string> { "rock", "torch" });
         ServerMgr.BeachSpawn = new Vector3(20f, 2f, 20f);
         GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
-        ItemManager.ItemFactory = (shortname, amount) => new Item { amount = amount, shortname = shortname };
+        ItemManager.ItemFactory = CreateStarterItem;
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
 
         var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
@@ -355,10 +364,326 @@ internal static class ExecutorTests
         Check("AI does not attack a player inside a safezone", victim.health == 40f);
 
         victim.SafeZone = false;
+        victim.BuildingBlocked = true;
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI does not attack inside building privilege", victim.health == 40f);
+
+        victim.BuildingBlocked = false;
+        victim.NoRespawnZone = true;
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI does not attack inside a no-respawn monument zone", victim.health == 40f);
+
+        victim.NoRespawnZone = false;
         InvokePrivate(agent, "CombatAvatars");
         Check("AI attacks once line of sight and safezone allow it", victim.health < 40f);
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
         BaseEntity.VisibilityCheck = null;
+    }
+
+    private static void AiUsesNavmesh(string root)
+    {
+        var agent = NewAgent(Path.Combine(root, "navmesh.jsonl"), ownerId: 7, allowUnowned: false);
+        var config = Get(agent, "config");
+        Set(config, "UseNavmesh", true);
+        var navigator = new BaseNavigator();
+        BaseNetworkable.ComponentFactory = (entity, type) => type == typeof(BaseNavigator) ? navigator : null;
+        AddAvatar(agent, "ai:nav", 10f, 2f, 10f);
+        InvokePrivate(agent, "MoveAvatars");
+        Check("AI navmesh receives a path destination", navigator.DestinationCalls > 0);
+        Check("AI navmesh is enabled for pursuit", navigator.NavMeshEnabled);
+        BaseNetworkable.ComponentFactory = null;
+    }
+
+    private static void AiUsesEquippedProjectile(string root)
+    {
+        var agent = NewAgent(Path.Combine(root, "projectile.jsonl"), ownerId: 7, allowUnowned: false);
+        var config = Get(agent, "config");
+        Set(config, "SpawnOnBeach", true);
+        Set(config, "CombatEnabled", true);
+        Set(config, "CombatRange", 3f);
+        Set(config, "AggroRange", 12f);
+        Set(config, "CombatIntervalSeconds", 0.25f);
+        Set(config, "SpawnProtectionSeconds", 0f);
+        Set(config, "StarterItems", new List<string> { "rifle" });
+        ServerMgr.BeachSpawn = new Vector3(30f, 2f, 30f);
+        GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
+        ItemManager.ItemFactory = (shortname, amount) =>
+        {
+            var item = new Item { amount = amount, shortname = shortname };
+            if (shortname == "rifle")
+            {
+                item.HeldEntity = new BaseProjectile { ShortPrefabName = shortname };
+            }
+            return item;
+        };
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+
+        var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+        var player = Activator.CreateInstance(playerType);
+        Set(player, "AiPlayerId", "ai:projectile");
+        Set(player, "ServerId", "na-main");
+        Set(player, "DeclaredAi", true);
+        Set(player, "Status", "online");
+        var listType = typeof(List<>).MakeGenericType(playerType);
+        var players = (IList)Activator.CreateInstance(listType);
+        players.Add(player);
+        InvokeResult(agent, "Reconcile", players);
+
+        var avatars = (IDictionary)Get(agent, "avatars");
+        var avatar = avatars["ai:projectile"];
+        var attacker = (BasePlayer)Get(avatar, "Entity");
+        var projectile = attacker.inventory.containerBelt.items[0].GetHeldEntity() as BaseProjectile;
+        var victim = new BasePlayer
+        {
+            userID = 76561198000000004UL,
+            displayName = "Raider",
+            IsNpc = false,
+            IsConnected = true,
+            health = 40f,
+        };
+        victim.transform.position = attacker.transform.position;
+        BasePlayer.activePlayerList = new BasePlayer[] { victim };
+
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI fires an equipped projectile", projectile != null && projectile.ShotsFired > 0);
+        Check("AI reloads an empty equipped projectile", projectile != null && projectile.ReloadCount > 0);
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+    }
+
+    private static void AiSpawnProtectionAndPve(string root)
+    {
+        var agent = NewAgent(Path.Combine(root, "protection.jsonl"), ownerId: 7, allowUnowned: false);
+        var config = Get(agent, "config");
+        Set(config, "SpawnOnBeach", true);
+        Set(config, "CombatEnabled", true);
+        Set(config, "CombatRange", 3f);
+        Set(config, "AggroRange", 12f);
+        Set(config, "CombatIntervalSeconds", 0.25f);
+        Set(config, "SpawnProtectionSeconds", 60f);
+        Set(config, "StarterItems", new List<string> { "rock" });
+        ServerMgr.BeachSpawn = new Vector3(40f, 2f, 40f);
+        GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
+        ItemManager.ItemFactory = CreateStarterItem;
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+
+        var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+        var player = Activator.CreateInstance(playerType);
+        Set(player, "AiPlayerId", "ai:protection");
+        Set(player, "ServerId", "na-main");
+        Set(player, "DeclaredAi", true);
+        Set(player, "Status", "online");
+        var listType = typeof(List<>).MakeGenericType(playerType);
+        var players = (IList)Activator.CreateInstance(listType);
+        players.Add(player);
+        InvokeResult(agent, "Reconcile", players);
+
+        var avatars = (IDictionary)Get(agent, "avatars");
+        var avatar = avatars["ai:protection"];
+        var attacker = (BasePlayer)Get(avatar, "Entity");
+        var victim = new BasePlayer
+        {
+            userID = 76561198000000005UL,
+            displayName = "Raider",
+            IsNpc = false,
+            IsConnected = true,
+            health = 40f,
+        };
+        victim.transform.position = attacker.transform.position;
+        BasePlayer.activePlayerList = new BasePlayer[] { victim };
+
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI spawn protection blocks outgoing attacks", victim.health == 40f);
+        var damage = new HitInfo();
+        InvokeResult(agent, "OnEntityTakeDamage", attacker, damage);
+        Check("AI spawn protection scales incoming damage to zero", damage.damageTypes.LastScale == 0f);
+
+        Set(config, "SpawnProtectionSeconds", 0f);
+        Set(config, "PveOnly", true);
+        InvokePrivate(agent, "CombatAvatars");
+        Check("PvE mode blocks AI attacks", victim.health == 40f);
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+    }
+
+    private static void AiCachesLineOfSightAndLeashes(string root)
+    {
+        var agent = NewAgent(Path.Combine(root, "los-cache.jsonl"), ownerId: 7, allowUnowned: false);
+        var config = Get(agent, "config");
+        Set(config, "SpawnOnBeach", true);
+        Set(config, "CombatEnabled", true);
+        Set(config, "CombatRange", 0.1f);
+        Set(config, "AggroRange", 12f);
+        Set(config, "CombatIntervalSeconds", 0.25f);
+        Set(config, "SpawnProtectionSeconds", 0f);
+        Set(config, "RequireLineOfSight", true);
+        Set(config, "StarterItems", new List<string> { "rock" });
+        ServerMgr.BeachSpawn = new Vector3(50f, 2f, 50f);
+        GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
+        ItemManager.ItemFactory = CreateStarterItem;
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+
+        var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+        var player = Activator.CreateInstance(playerType);
+        Set(player, "AiPlayerId", "ai:los-cache");
+        Set(player, "ServerId", "na-main");
+        Set(player, "DeclaredAi", true);
+        Set(player, "Status", "online");
+        var listType = typeof(List<>).MakeGenericType(playerType);
+        var players = (IList)Activator.CreateInstance(listType);
+        players.Add(player);
+        InvokeResult(agent, "Reconcile", players);
+
+        var avatars = (IDictionary)Get(agent, "avatars");
+        var avatar = avatars["ai:los-cache"];
+        var attacker = (BasePlayer)Get(avatar, "Entity");
+        var victim = new BasePlayer
+        {
+            userID = 76561198000000006UL,
+            displayName = "Raider",
+            IsNpc = false,
+            IsConnected = true,
+            health = 100f,
+        };
+        victim.transform.position = attacker.transform.position;
+        BasePlayer.activePlayerList = new BasePlayer[] { victim };
+
+        var checks = 0;
+        BaseEntity.VisibilityCheck = (entity, origin, destination) =>
+        {
+            checks++;
+            return false;
+        };
+        InvokePrivate(agent, "CombatAvatars");
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI caches line-of-sight raycasts per target", checks == 1);
+
+        attacker.currentTeam = 99UL;
+        victim.currentTeam = 99UL;
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI does not attack a same-team human", victim.health == 100f);
+        attacker.currentTeam = 0UL;
+        victim.currentTeam = 0UL;
+
+        Set(config, "LeashRange", 2f);
+        victim.transform.position = attacker.transform.position + new Vector3(5f, 0f, 0f);
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI returns home when a target exceeds leash range", !(bool)Get(avatar, "InCombat"));
+        Check("AI leash sends the avatar home",
+            Vector3.Distance((Vector3)Get(avatar, "Target"), (Vector3)Get(avatar, "Home")) < 0.01f);
+
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+        BaseEntity.VisibilityCheck = null;
+    }
+
+    private static void AiReportsCombatTelemetry(string root)
+    {
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+
+        using (var listener = new HttpListener())
+        {
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            listener.Start();
+            string body = null;
+            var received = new ManualResetEventSlim();
+            var server = Task.Run(() =>
+            {
+                try
+                {
+                    var context = listener.GetContext();
+                    using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8))
+                    {
+                        body = reader.ReadToEnd();
+                    }
+                    context.Response.StatusCode = 200;
+                    context.Response.Close();
+                }
+                catch
+                {
+                }
+                finally
+                {
+                    received.Set();
+                }
+            });
+
+            var agent = NewAgent(Path.Combine(root, "telemetry.jsonl"), ownerId: 7, allowUnowned: false);
+            var config = Get(agent, "config");
+            Set(config, "GenesisEventUrl", $"http://127.0.0.1:{port}/v1/event");
+            Set(config, "ReportAiDeaths", true);
+            Set(config, "ReportCombatTelemetry", false);
+            Set(config, "ActionAckTimeoutSeconds", 3);
+            Set(config, "SpawnOnBeach", true);
+            Set(config, "CombatEnabled", true);
+            Set(config, "CombatRange", 3f);
+            Set(config, "AggroRange", 12f);
+            Set(config, "CombatIntervalSeconds", 0.25f);
+            Set(config, "SpawnProtectionSeconds", 0f);
+            Set(config, "StarterItems", new List<string> { "rock" });
+            ServerMgr.BeachSpawn = new Vector3(60f, 2f, 60f);
+            GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
+            ItemManager.ItemFactory = CreateStarterItem;
+            BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+
+            var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+            var player = Activator.CreateInstance(playerType);
+            Set(player, "AiPlayerId", "ai:telemetry");
+            Set(player, "ServerId", "na-main");
+            Set(player, "DeclaredAi", true);
+            Set(player, "Status", "online");
+            var listType = typeof(List<>).MakeGenericType(playerType);
+            var players = (IList)Activator.CreateInstance(listType);
+            players.Add(player);
+            InvokeResult(agent, "Reconcile", players);
+
+            var avatars = (IDictionary)Get(agent, "avatars");
+            var avatar = avatars["ai:telemetry"];
+            var attacker = (BasePlayer)Get(avatar, "Entity");
+            var weapon = attacker.inventory.containerBelt.items[0].GetHeldEntity() as BaseMelee;
+            var victim = new BasePlayer
+            {
+                userID = 76561198000000007UL,
+                displayName = "Raider",
+                IsNpc = false,
+                IsConnected = true,
+                health = 60f,
+            };
+            victim.transform.position = attacker.transform.position;
+            BasePlayer.activePlayerList = new BasePlayer[] { victim };
+            var damage = new HitInfo
+            {
+                Initiator = attacker,
+                WeaponPrefab = weapon,
+                damageTypes = new DamageTypeList { Value = 25f },
+            };
+            InvokeResult(agent, "OnEntityTakeDamage", victim, damage);
+            InvokePrivate(agent, "CombatAvatars");
+
+            Check("combat telemetry is posted", received.Wait(3000));
+            Check("combat telemetry reports damage", body != null && body.Contains("\"damage\":25"));
+            Check("combat telemetry reports the killer weapon", body != null && body.Contains("\"weapon\":\"rock\""));
+            Check("combat telemetry reports assists", body != null && body.Contains("\"assists\":[]"));
+            Check("combat telemetry reports loot loss", body != null && body.Contains("\"loot_items\":0"));
+            Check("combat telemetry reports fight duration", body != null && body.Contains("\"fight_duration_seconds\""));
+            server.Wait(1000);
+            listener.Stop();
+            BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+        }
+    }
+
+    private static Item CreateStarterItem(string shortname, int amount)
+    {
+        var item = new Item { amount = amount, shortname = shortname };
+        if (shortname == "rock" || shortname == "torch")
+        {
+            item.HeldEntity = new BaseMelee
+            {
+                ShortPrefabName = shortname,
+                TotalDamage = shortname == "rock" ? 60f : 10f,
+            };
+        }
+        return item;
     }
 
     private static void AiDeathReported(string root)

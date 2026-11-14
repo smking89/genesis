@@ -72,6 +72,13 @@ namespace UnityEngine
 
         public float sqrMagnitude => x * x + y * y + z * z;
 
+        public float magnitude => (float)Math.Sqrt(sqrMagnitude);
+
+        public static Vector3 Cross(Vector3 left, Vector3 right)
+            => new Vector3(left.y * right.z - left.z * right.y,
+                left.z * right.x - left.x * right.z,
+                left.x * right.y - left.y * right.x);
+
         public Vector3 normalized
         {
             get
@@ -108,6 +115,23 @@ namespace UnityEngine
     public struct RaycastHit
     {
         public Vector3 point;
+    }
+
+    public struct Ray
+    {
+        public Vector3 origin;
+        public Vector3 direction;
+
+        public Ray(Vector3 origin, Vector3 direction)
+        {
+            this.origin = origin;
+            this.direction = direction;
+        }
+    }
+
+    public static class LayerMask
+    {
+        public static int GetMask(params string[] layerNames) => -1;
     }
 
     public static class Physics
@@ -165,6 +189,7 @@ namespace UnityEngine
         public Quaternion rotation;
         public Vector3 localScale;
         public Vector3 localPosition;
+        public Vector3 forward => new Vector3(0f, 0f, 1f);
     }
 
     public static class Debug
@@ -377,7 +402,9 @@ namespace Oxide.Plugins
 
         public bool IsDestroyed { get; set; }
 
-        public T GetComponent<T>() where T : class => null;
+        public static Func<BaseNetworkable, Type, object> ComponentFactory;
+
+        public T GetComponent<T>() where T : class => ComponentFactory?.Invoke(this, typeof(T)) as T;
 
         public T GetComponentInParent<T>() where T : class => null;
 
@@ -418,6 +445,9 @@ namespace Oxide.Plugins
 
         public bool IsVisible(Vector3 origin, Vector3 position, float maxDistance)
             => VisibilityCheck == null || VisibilityCheck(this, origin, position);
+
+        public bool IsVisible(Ray ray, int layerMask, float maxDistance)
+            => VisibilityCheck == null || VisibilityCheck(this, ray.origin, ray.origin + ray.direction * maxDistance);
 
         public bool IsVisible(Vector3 position, float maxDistance = float.PositiveInfinity)
             => VisibilityCheck == null || VisibilityCheck(this, position, position);
@@ -504,8 +534,123 @@ namespace Oxide.Plugins
 
     public class DamageTypeList
     {
+        public float LastScale { get; private set; } = 1f;
+        public float Value { get; set; }
+
+        public float Total() => Value;
+
         public void ScaleAll(float scale)
         {
+            LastScale = scale;
+        }
+    }
+
+    public class PlayerEyes
+    {
+        public Vector3 position { get; set; }
+
+        public Quaternion rotation { get; set; }
+    }
+
+    public class BaseNavigator
+    {
+        public Vector3 Destination { get; private set; }
+
+        public bool NavMeshEnabled { get; private set; }
+
+        public int DestinationCalls { get; private set; }
+
+        public bool CanEnableNavMeshNavigation() => true;
+
+        public void SetNavMeshEnabled(bool enabled)
+        {
+            NavMeshEnabled = enabled;
+        }
+
+        public bool SetDestination(Vector3 position, float speedFraction = 1f, float updateInterval = 0.1f, float navmeshSampleDistance = 1f)
+        {
+            Destination = position;
+            DestinationCalls++;
+            return true;
+        }
+
+        public void StopNavMesh()
+        {
+            NavMeshEnabled = false;
+        }
+    }
+
+    public struct HeldEntityServerUseParams
+    {
+        public float damageModifier;
+        public float speedModifier;
+        public Vector3? originOverride;
+        public bool useBulletThickness;
+        public bool useProtectionForNPCs;
+
+        public static HeldEntityServerUseParams Default => new HeldEntityServerUseParams
+        {
+            damageModifier = 1f,
+            speedModifier = 1f,
+            useProtectionForNPCs = true,
+        };
+    }
+
+    public class HeldEntity : BaseEntity
+    {
+        public virtual void ServerUse(HeldEntityServerUseParams parameters)
+        {
+        }
+    }
+
+    public class AttackEntity : HeldEntity
+    {
+    }
+
+    public class BaseMelee : AttackEntity
+    {
+        public float TotalDamage = 10f;
+        public int AttackCount { get; private set; }
+
+        public void GetAttackStats(HitInfo info)
+        {
+        }
+
+        public void DoAttackShared(HitInfo info)
+        {
+            AttackCount++;
+            if (info.HitEntity is BaseCombatEntity victim)
+            {
+                victim.Hurt(TotalDamage, Rust.DamageType.Blunt, info.Initiator, true);
+            }
+        }
+    }
+
+    public class Magazine
+    {
+        public int capacity = 30;
+        public int contents;
+    }
+
+    public class BaseProjectile : AttackEntity
+    {
+        public bool CanAiAttackValue { get; set; } = true;
+        public int ShotsFired { get; private set; }
+        public int ReloadCount { get; private set; }
+        public Magazine primaryMagazine { get; set; } = new Magazine();
+
+        public bool CanAiAttack() => CanAiAttackValue;
+
+        public ItemDefinition PrimaryMagazineAmmo => null;
+
+        public void ServerReload()
+        {
+            ReloadCount++;
+        }
+
+        public override void ServerUse(HeldEntityServerUseParams parameters)
+        {
+            ShotsFired++;
         }
     }
 
@@ -513,9 +658,33 @@ namespace Oxide.Plugins
     {
         public BasePlayer InitiatorPlayer { get; set; }
 
+        public BaseEntity Initiator { get; set; }
+
+        public BaseEntity WeaponPrefab { get; set; }
+
+        public AttackEntity Weapon { get; set; }
+
         public BaseEntity HitEntity { get; set; }
 
-        public DamageTypeList damageTypes { get; } = new DamageTypeList();
+        public Vector3 HitPositionWorld { get; set; }
+
+        public Vector3 HitNormalWorld { get; set; }
+
+        public Vector3 PointStart { get; set; }
+
+        public Vector3 PointEnd { get; set; }
+
+        public bool DoHitEffects { get; set; }
+
+        public bool DoDecals { get; set; }
+
+        public bool UseProtection { get; set; }
+
+        public bool UseProtectionForNPCs { get; set; }
+
+        public bool DidHit { get; set; }
+
+        public DamageTypeList damageTypes { get; set; } = new DamageTypeList();
     }
 
     public class BaseCombatEntity : BaseEntity
@@ -553,7 +722,14 @@ namespace Oxide.Plugins
     {
         public static IEnumerable<BasePlayer> activePlayerList { get; set; } = Array.Empty<BasePlayer>();
 
-        public static BasePlayer FindByID(ulong userId) => null;
+        public static BasePlayer FindByID(ulong userId)
+        {
+            foreach (var player in activePlayerList)
+            {
+                if (player != null && player.userID == userId) return player;
+            }
+            return null;
+        }
 
         public string UserIDString { get; set; } = "";
 
@@ -568,6 +744,29 @@ namespace Oxide.Plugins
         public string displayName { get; set; } = "";
 
         public PlayerInventory inventory { get; } = new PlayerInventory();
+
+        public PlayerEyes eyes { get; } = new PlayerEyes();
+
+        public Item GetActiveItem()
+        {
+            foreach (var item in inventory.containerBelt.items)
+            {
+                if (item != null) return item;
+            }
+            return null;
+        }
+
+        public void UpdateActiveItem(ItemId id)
+        {
+        }
+
+        public bool BuildingBlocked { get; set; }
+
+        public bool NoRespawnZone { get; set; }
+
+        public bool IsBuildingBlocked() => BuildingBlocked;
+
+        public bool InNoRespawnZone() => NoRespawnZone;
 
         public void Teleport(Vector3 position)
         {
@@ -605,10 +804,14 @@ namespace Oxide.Plugins
 
     public class Item
     {
+        public ItemId uid;
         public int amount;
         public string shortname;
+        public BaseEntity HeldEntity;
         public bool Dropped;
         public Vector3 DropPosition;
+
+        public BaseEntity GetHeldEntity() => HeldEntity;
 
         public void Drop(Vector3 position, Vector3 velocity)
         {
@@ -617,9 +820,15 @@ namespace Oxide.Plugins
         }
     }
 
+    public struct ItemId
+    {
+        public ulong Value;
+    }
+
     public class ItemContainer
     {
         public List<Item> items { get; } = new List<Item>();
+        public List<Item> itemList => items;
         public int capacity = int.MaxValue;
 
         public bool Insert(Item item)
@@ -631,11 +840,15 @@ namespace Oxide.Plugins
 
         public bool GiveItem(Item item, ItemContainer container = null)
             => (container ?? this).Insert(item);
+
+        public Item GetSlot(int index)
+            => index >= 0 && index < items.Count ? items[index] : null;
     }
 
     public class PlayerInventory
     {
         public ItemContainer containerBelt { get; } = new ItemContainer();
+        public ItemContainer containerMain { get; } = new ItemContainer();
 
         public int GetAmount(int itemid) => 0;
 

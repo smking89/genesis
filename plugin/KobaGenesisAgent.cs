@@ -28,6 +28,8 @@ namespace Oxide.Plugins
         private readonly HashSet<string> executedActions = new HashSet<string>();
         private readonly HashSet<string> seenNonces = new HashSet<string>();
         private readonly System.Random random = new System.Random(7331);
+        private readonly Dictionary<ulong, Dictionary<string, float>> fightDamage = new Dictionary<ulong, Dictionary<string, float>>();
+        private static readonly int LineOfSightMask = BuildLineOfSightMask();
         private bool unloading;
         private static readonly HttpClient ackClient = new HttpClient();
 
@@ -50,7 +52,21 @@ namespace Oxide.Plugins
             [JsonProperty("Combat damage")] public float CombatDamage = 12f;
             [JsonProperty("Combat interval seconds")] public float CombatIntervalSeconds = 1.5f;
             [JsonProperty("Require line of sight")] public bool RequireLineOfSight = true;
+            [JsonProperty("Line of sight cache seconds")] public float LosCacheSeconds = 0.75f;
             [JsonProperty("Guard safezones")] public bool GuardSafezones = true;
+            [JsonProperty("Use navmesh")] public bool UseNavmesh = true;
+            [JsonProperty("Navmesh speed fraction")] public float NavmeshSpeedFraction = 1f;
+            [JsonProperty("Raid window")] public string RaidWindow = "";
+            [JsonProperty("PvE only")] public bool PveOnly = false;
+            [JsonProperty("Respect building privilege")] public bool RespectBuildingPrivilege = true;
+            [JsonProperty("Block no-respawn zones")] public bool BlockNoRespawnZones = true;
+            [JsonProperty("Spawn protection seconds")] public float SpawnProtectionSeconds = 10f;
+            [JsonProperty("Retreat distance")] public float RetreatDistance = 2f;
+            [JsonProperty("Peek distance")] public float PeekDistance = 2f;
+            [JsonProperty("Aggro memory seconds")] public float AggroMemorySeconds = 8f;
+            [JsonProperty("Leash range")] public float LeashRange = 35f;
+            [JsonProperty("Respect teams")] public bool RespectTeams = true;
+            [JsonProperty("Report combat telemetry")] public bool ReportCombatTelemetry = true;
             [JsonProperty("Maximum avatars")] public int MaxAvatars = 32;
             [JsonProperty("Movement meters per second")] public float MoveSpeed = 1.5f;
             [JsonProperty("Chat prefix")] public string ChatPrefix = "[AI] ";
@@ -131,6 +147,21 @@ namespace Oxide.Plugins
             public Vector3 Home;
             public DateTime RespawnAtUtc = DateTime.MinValue;
             public DateTime NextAttackUtc = DateTime.MinValue;
+            public DateTime SpawnedAtUtc = DateTime.UtcNow;
+            public DateTime AggroUntilUtc = DateTime.MinValue;
+            public DateTime CombatStartedUtc = DateTime.MinValue;
+            public DateTime LastCombatUtc = DateTime.MinValue;
+            public DateTime NextTelemetryUtc = DateTime.MinValue;
+            public DateTime NextVisibilityCheckUtc = DateTime.MinValue;
+            public ulong AggroTargetId;
+            public ulong VisibilityTargetId;
+            public ulong TeamId;
+            public Vector3 LastKnownTargetPosition;
+            public bool LastVisibility;
+            public int PeekSign = 1;
+            public float DamageDealt;
+            public string LastWeapon = "";
+            public bool InCombat;
             public bool DeathReported;
             public bool SuppressDeathReport;
         }
@@ -183,6 +214,15 @@ namespace Oxide.Plugins
             if (config.AggroRange < config.CombatRange) config.AggroRange = config.CombatRange;
             if (config.CombatDamage <= 0f) config.CombatDamage = 12f;
             if (config.CombatIntervalSeconds < 0.25f) config.CombatIntervalSeconds = 0.25f;
+            if (config.LosCacheSeconds < 0.1f) config.LosCacheSeconds = 0.1f;
+            if (config.LosCacheSeconds > 5f) config.LosCacheSeconds = 5f;
+            if (config.RetreatDistance < 0f) config.RetreatDistance = 0f;
+            if (config.PeekDistance < 0f) config.PeekDistance = 0f;
+            if (config.AggroMemorySeconds < 0f) config.AggroMemorySeconds = 0f;
+            if (config.LeashRange < config.AggroRange) config.LeashRange = config.AggroRange;
+            if (config.NavmeshSpeedFraction <= 0f) config.NavmeshSpeedFraction = 1f;
+            if (config.NavmeshSpeedFraction > 1f) config.NavmeshSpeedFraction = 1f;
+            if (config.SpawnProtectionSeconds < 0f) config.SpawnProtectionSeconds = 0f;
             if (config.MoveSpeed <= 0f) config.MoveSpeed = 1.5f;
             if (config.MaxActionDistance <= 0f) config.MaxActionDistance = 6f;
             if (string.IsNullOrEmpty(config.ExpansionPrefab)) config.ExpansionPrefab = "assets/prefabs/building core/foundation/foundation.prefab";
@@ -305,7 +345,7 @@ namespace Oxide.Plugins
             var entity = CreateAvatar(player);
             if (entity == null) return null;
             var home = entity.transform.position;
-            return new Avatar { Entity = entity, Target = home, Home = home };
+            return new Avatar { Entity = entity, Target = home, Home = home, SpawnedAtUtc = DateTime.UtcNow, TeamId = player?.BaseTeamId ?? 0 };
         }
 
         private static bool NeedsRespawn(Avatar avatar)
@@ -358,26 +398,27 @@ namespace Oxide.Plugins
             if (unloading || entity == null) return;
             var player = entity as BasePlayer;
             if (player == null) return;
-            foreach (var pair in avatars)
+            if (!TryGetAvatar(player, out var aiId, out var avatar))
             {
-                if (!ReferenceEquals(pair.Value?.Entity, player)) continue;
-                HandleAvatarDeath(pair.Key, pair.Value, info?.InitiatorPlayer);
+                fightDamage.Remove(player.userID);
                 return;
             }
+            HandleAvatarDeath(aiId, avatar, info?.InitiatorPlayer, info);
         }
 
-        private void HandleAvatarDeath(string aiId, Avatar avatar, BasePlayer killer)
+        private void HandleAvatarDeath(string aiId, Avatar avatar, BasePlayer killer, HitInfo info)
         {
             if (avatar == null || avatar.SuppressDeathReport) return;
             ScheduleRespawn(avatar, aiId);
             if (avatar.DeathReported) return;
             avatar.DeathReported = true;
-            SendAiDeath(aiId, avatar, killer);
+            SendAiDeath(aiId, avatar, killer, info);
+            ClearAggro(avatar);
         }
 
         private void CombatAvatars()
         {
-            if (!config.CombatEnabled || unloading) return;
+            if (!config.CombatEnabled || config.PveOnly || unloading || !IsRaidWindowOpen()) return;
             var now = DateTime.UtcNow;
             var avatarEntities = new HashSet<BaseEntity>();
             foreach (var avatar in avatars.Values)
@@ -389,26 +430,77 @@ namespace Oxide.Plugins
                 var avatar = pair.Value;
                 var attacker = avatar?.Entity as BasePlayer;
                 if (attacker == null || attacker.IsDestroyed || attacker.IsDead()) continue;
+                if (IsSpawnProtected(avatar)) continue;
                 if (config.GuardSafezones && attacker.InSafeZone()) continue;
-                var target = FindCombatTarget(attacker, avatarEntities);
-                if (target == null) continue;
+                if (config.RespectBuildingPrivilege && attacker.IsBuildingBlocked()) continue;
+                if (config.BlockNoRespawnZones && attacker.InNoRespawnZone()) continue;
+                var target = FindCombatTarget(attacker, avatar, avatarEntities, now);
+                if (target == null)
+                {
+                    if (avatar.InCombat)
+                    {
+                        ClearAggro(avatar);
+                        avatar.Target = avatar.Home;
+                    }
+                    continue;
+                }
 
                 var distance = Vector3.Distance(attacker.transform.position, target.transform.position);
-                avatar.Target = target.transform.position;
-                if (distance > config.CombatRange || now < avatar.NextAttackUtc) continue;
+                var distanceFromHome = Vector3.Distance(attacker.transform.position, avatar.Home);
+                if (distance > config.LeashRange || distanceFromHome > config.LeashRange)
+                {
+                    ClearAggro(avatar);
+                    avatar.Target = avatar.Home;
+                    continue;
+                }
 
+                avatar.InCombat = true;
+                avatar.AggroTargetId = target.userID;
+                avatar.AggroUntilUtc = now.AddSeconds(config.AggroMemorySeconds);
+                avatar.LastKnownTargetPosition = target.transform.position;
+                if (avatar.CombatStartedUtc == DateTime.MinValue) avatar.CombatStartedUtc = now;
+                avatar.LastCombatUtc = now;
+                avatar.Target = CombatMoveTarget(avatar, attacker, target, distance);
+
+                if (distance > config.CombatRange || now < avatar.NextAttackUtc) continue;
                 if (config.GuardSafezones && (attacker.InSafeZone() || target.InSafeZone())) continue;
-                if (config.RequireLineOfSight && !HasLineOfSight(attacker, target)) continue;
+                if (config.RespectBuildingPrivilege && (attacker.IsBuildingBlocked() || target.IsBuildingBlocked())) continue;
+                if (config.BlockNoRespawnZones && (attacker.InNoRespawnZone() || target.InNoRespawnZone())) continue;
+                if (config.RequireLineOfSight && !HasCachedLineOfSight(avatar, attacker, target, now))
+                {
+                    if (distance <= config.CombatRange + config.PeekDistance) avatar.Target = PeekPoint(avatar, attacker, target);
+                    continue;
+                }
 
                 avatar.NextAttackUtc = now.AddSeconds(config.CombatIntervalSeconds);
-                target.Hurt(config.CombatDamage, DamageType.Blunt, attacker, true);
-                if (config.Verbose) Puts($"[KOBA AI] {pair.Key} hit {target.displayName} for {config.CombatDamage:0.#}.");
-                if (target.IsDead()) ReportAiKill(pair.Key, target);
+                var weapon = AttackWithWeapon(attacker, target);
+                if (weapon == null)
+                {
+                    if (config.Verbose) PrintWarning($"[KOBA AI] {pair.Key} has no usable equipped weapon.");
+                    continue;
+                }
+                avatar.LastWeapon = weapon;
+                if (config.Verbose) Puts($"[KOBA AI] {pair.Key} hit {target.displayName} with {weapon}.");
+                if (target.IsDead())
+                {
+                    ReportAiKill(pair.Key, target, weapon, avatar);
+                    fightDamage.Remove(target.userID);
+                    ClearAggro(avatar);
+                }
             }
         }
 
-        private BasePlayer FindCombatTarget(BasePlayer attacker, HashSet<BaseEntity> avatarEntities)
+        private BasePlayer FindCombatTarget(BasePlayer attacker, Avatar avatar, HashSet<BaseEntity> avatarEntities, DateTime now)
         {
+            if (avatar != null && avatar.AggroTargetId != 0 && now < avatar.AggroUntilUtc)
+            {
+                var remembered = BasePlayer.FindByID(avatar.AggroTargetId);
+                if (IsCombatCandidate(remembered, attacker, avatar, avatarEntities)
+                    && Vector3.Distance(attacker.transform.position, remembered.transform.position) <= config.LeashRange)
+                {
+                    return remembered;
+                }
+            }
             BasePlayer best = null;
             var bestDistance = float.MaxValue;
             var players = BasePlayer.activePlayerList;
@@ -416,19 +508,72 @@ namespace Oxide.Plugins
             var position = attacker.transform.position;
             foreach (var candidate in players)
             {
-                if (candidate == null || candidate == attacker || candidate.IsNpc
-                    || candidate.IsDead() || !candidate.IsConnected
-                    || avatarEntities.Contains(candidate)) continue;
-                if (config.GuardSafezones && candidate.InSafeZone()) continue;
-                ulong candidateId = candidate.userID;
-                if (candidateId == 0) continue;
+                if (!IsCombatCandidate(candidate, attacker, avatar, avatarEntities)) continue;
                 var distance = Vector3.Distance(position, candidate.transform.position);
                 if (distance > config.AggroRange || distance >= bestDistance) continue;
-                if (config.RequireLineOfSight && !HasLineOfSight(attacker, candidate)) continue;
                 best = candidate;
                 bestDistance = distance;
             }
             return best;
+        }
+
+        private bool IsCombatCandidate(BasePlayer candidate, BasePlayer attacker, Avatar avatar, HashSet<BaseEntity> avatarEntities)
+        {
+            if (candidate == null || candidate == attacker || candidate.IsNpc
+                || candidate.IsDead() || !candidate.IsConnected
+                || avatarEntities.Contains(candidate)) return false;
+            if (candidate.userID == 0) return false;
+            if (config.GuardSafezones && candidate.InSafeZone()) return false;
+            if (config.RespectBuildingPrivilege && candidate.IsBuildingBlocked()) return false;
+            if (config.BlockNoRespawnZones && candidate.InNoRespawnZone()) return false;
+            if (IsFriendly(attacker, avatar, candidate)) return false;
+            return true;
+        }
+
+        private bool IsFriendly(BasePlayer attacker, Avatar avatar, BasePlayer candidate)
+        {
+            if (!config.RespectTeams || attacker == null || candidate == null) return false;
+            if (avatar != null && avatar.TeamId != 0 && candidate.currentTeam == avatar.TeamId) return true;
+            return attacker.currentTeam != 0 && attacker.currentTeam == candidate.currentTeam;
+        }
+
+        private Vector3 CombatMoveTarget(Avatar avatar, BasePlayer attacker, BasePlayer target, float distance)
+        {
+            var toTarget = target.transform.position - attacker.transform.position;
+            if (distance < config.RetreatDistance && toTarget.sqrMagnitude > 0.01f)
+            {
+                return attacker.transform.position - toTarget.normalized * config.RetreatDistance;
+            }
+            return target.transform.position;
+        }
+
+        private Vector3 PeekPoint(Avatar avatar, BasePlayer attacker, BasePlayer target)
+        {
+            var toTarget = target.transform.position - attacker.transform.position;
+            var direction = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : attacker.transform.forward;
+            avatar.PeekSign = avatar.PeekSign == 1 ? -1 : 1;
+            return attacker.transform.position
+                + Vector3.Cross(Vector3.up, direction) * (avatar.PeekSign * Math.Max(0.5f, config.PeekDistance))
+                + direction * 0.5f;
+        }
+
+        private bool HasCachedLineOfSight(Avatar avatar, BasePlayer attacker, BasePlayer target, DateTime now)
+        {
+            if (avatar == null) return HasLineOfSight(attacker, target);
+            if (avatar.VisibilityTargetId == target.userID && now < avatar.NextVisibilityCheckUtc)
+            {
+                return avatar.LastVisibility;
+            }
+            avatar.VisibilityTargetId = target.userID;
+            avatar.LastVisibility = HasLineOfSight(attacker, target);
+            avatar.NextVisibilityCheckUtc = now.AddSeconds(config.LosCacheSeconds);
+            return avatar.LastVisibility;
+        }
+
+        private static int BuildLineOfSightMask()
+        {
+            var mask = LayerMask.GetMask("Terrain", "World", "Construction", "Default", "Water");
+            return mask == 0 ? -1 : mask;
         }
 
         private static bool HasLineOfSight(BasePlayer attacker, BasePlayer target)
@@ -436,10 +581,224 @@ namespace Oxide.Plugins
             if (attacker == null || target == null) return false;
             var origin = attacker.transform.position + Vector3.up * 1.6f;
             var destination = target.transform.position + Vector3.up * 1.2f;
-            return attacker.IsVisible(origin, destination, Vector3.Distance(origin, destination) + 0.5f);
+            var delta = destination - origin;
+            if (delta.sqrMagnitude < 0.0001f) return true;
+            return attacker.IsVisible(new Ray(origin, delta.normalized), LineOfSightMask, delta.magnitude + 0.5f);
         }
 
-        private void ReportAiKill(string aiId, BasePlayer victim)
+        private void OnEntityTakeDamage(BaseCombatEntity entity, HitInfo info)
+        {
+            if (unloading || entity == null || info == null) return;
+            var victim = entity as BasePlayer;
+            if (victim == null) return;
+
+            if (TryGetAvatar(victim, out _, out var victimAvatar) && IsSpawnProtected(victimAvatar))
+            {
+                if (info.damageTypes != null) info.damageTypes.ScaleAll(0f);
+                return;
+            }
+
+            var attacker = info.Initiator as BasePlayer ?? info.InitiatorPlayer;
+            var damage = info.damageTypes != null ? info.damageTypes.Total() : 0f;
+            if (attacker == null || damage <= 0f) return;
+            var now = DateTime.UtcNow;
+
+            if (TryGetAvatar(attacker, out var aiId, out var avatar))
+            {
+                if (victimAvatar != null) return;
+                avatar.DamageDealt += damage;
+                avatar.LastWeapon = WeaponName(info);
+                avatar.LastCombatUtc = now;
+                if (avatar.CombatStartedUtc == DateTime.MinValue) avatar.CombatStartedUtc = now;
+                RecordFightDamage(victim.userID, "ai:" + aiId, damage);
+                ReportCombatDamage(aiId, avatar, victim, damage, now);
+                return;
+            }
+
+            if (victimAvatar == null)
+            {
+                RecordFightDamage(victim.userID, "human:" + attacker.userID, damage);
+            }
+        }
+
+        private bool TryGetAvatar(BasePlayer player, out string aiId, out Avatar avatar)
+        {
+            foreach (var pair in avatars)
+            {
+                if (!ReferenceEquals(pair.Value?.Entity, player)) continue;
+                aiId = pair.Key;
+                avatar = pair.Value;
+                return true;
+            }
+            aiId = "";
+            avatar = null;
+            return false;
+        }
+
+        private void ClearAggro(Avatar avatar)
+        {
+            if (avatar == null) return;
+            avatar.InCombat = false;
+            avatar.AggroTargetId = 0;
+            avatar.AggroUntilUtc = DateTime.MinValue;
+            avatar.VisibilityTargetId = 0;
+            avatar.NextVisibilityCheckUtc = DateTime.MinValue;
+            avatar.LastVisibility = false;
+            avatar.CombatStartedUtc = DateTime.MinValue;
+            avatar.DamageDealt = 0f;
+            avatar.LastWeapon = "";
+        }
+
+        private void RecordFightDamage(ulong victimId, string source, float damage)
+        {
+            if (victimId == 0 || string.IsNullOrEmpty(source) || damage <= 0f) return;
+            Dictionary<string, float> contributions;
+            if (!fightDamage.TryGetValue(victimId, out contributions))
+            {
+                contributions = new Dictionary<string, float>();
+                fightDamage[victimId] = contributions;
+            }
+            float current;
+            contributions.TryGetValue(source, out current);
+            contributions[source] = current + damage;
+        }
+
+        private List<string> AssistIds(ulong victimId, string killerKey)
+        {
+            var assists = new List<string>();
+            Dictionary<string, float> contributions;
+            if (!fightDamage.TryGetValue(victimId, out contributions)) return assists;
+            foreach (var pair in contributions)
+            {
+                if (pair.Key != killerKey && pair.Value > 0f) assists.Add(pair.Key);
+            }
+            return assists;
+        }
+
+        private void ReportCombatDamage(string aiId, Avatar avatar, BasePlayer victim, float damage, DateTime now)
+        {
+            if (!config.ReportCombatTelemetry || avatar == null || victim == null || now < avatar.NextTelemetryUtc) return;
+            avatar.NextTelemetryUtc = now.AddSeconds(1f);
+            var payload = new Dictionary<string, object>
+            {
+                ["ai_id"] = aiId,
+                ["victim_id"] = victim.userID,
+                ["victim_name"] = victim.displayName ?? "",
+                ["weapon"] = avatar.LastWeapon ?? "",
+                ["damage"] = damage,
+                ["total_damage"] = avatar.DamageDealt,
+                ["fight_duration_seconds"] = FightSeconds(avatar),
+            };
+            QueueGenesisEvent("ai_damaged_human", aiId, "human:" + victim.userID, payload);
+        }
+
+        private static string WeaponName(HitInfo info)
+        {
+            if (info == null) return "";
+            var weapon = info.WeaponPrefab ?? info.Weapon;
+            return weapon != null ? weapon.ShortPrefabName ?? "" : "";
+        }
+
+        private static double FightSeconds(Avatar avatar)
+        {
+            if (avatar == null || avatar.CombatStartedUtc == DateTime.MinValue) return 0d;
+            return Math.Max(0d, (DateTime.UtcNow - avatar.CombatStartedUtc).TotalSeconds);
+        }
+
+        private static int LootCount(BasePlayer player)
+        {
+            var inventory = player?.inventory;
+            if (inventory == null) return 0;
+            return (inventory.containerBelt?.itemList?.Count ?? 0) + (inventory.containerMain?.itemList?.Count ?? 0);
+        }
+
+        private bool IsSpawnProtected(Avatar avatar)
+        {
+            if (avatar == null) return false;
+            var seconds = avatar.SpawnedAtUtc == DateTime.MinValue
+                ? 0f
+                : (float)(DateTime.UtcNow - avatar.SpawnedAtUtc).TotalSeconds;
+            return seconds >= 0f && seconds < config.SpawnProtectionSeconds;
+        }
+
+        private bool IsRaidWindowOpen()
+        {
+            if (string.IsNullOrWhiteSpace(config.RaidWindow)) return true;
+            var parts = config.RaidWindow.Split('-');
+            if (parts.Length != 2) return true;
+            TimeSpan start;
+            TimeSpan end;
+            if (!TimeSpan.TryParse(parts[0].Trim(), out start) || !TimeSpan.TryParse(parts[1].Trim(), out end)) return true;
+            var now = DateTime.UtcNow.TimeOfDay;
+            return start <= end
+                ? now >= start && now <= end
+                : now >= start || now <= end;
+        }
+
+        private string AttackWithWeapon(BasePlayer attacker, BasePlayer target)
+        {
+            var item = attacker.GetActiveItem();
+            if (item == null && attacker.inventory?.containerBelt != null)
+            {
+                item = attacker.inventory.containerBelt.GetSlot(0);
+                if (item != null) attacker.UpdateActiveItem(item.uid);
+            }
+            var held = item?.GetHeldEntity() as HeldEntity;
+            if (held == null) return null;
+
+            var name = held.ShortPrefabName;
+            if (string.IsNullOrEmpty(name)) name = held.GetType().Name;
+
+            var melee = held as BaseMelee;
+            if (melee != null)
+            {
+                var hit = BuildMeleeHit(attacker, target, held);
+                melee.GetAttackStats(hit);
+                melee.DoAttackShared(hit);
+                return name;
+            }
+
+            var projectile = held as BaseProjectile;
+            if (projectile != null && projectile.CanAiAttack())
+            {
+                AimAt(attacker, target);
+                if (projectile.primaryMagazine != null && projectile.primaryMagazine.contents <= 0) projectile.ServerReload();
+                projectile.ServerUse(HeldEntityServerUseParams.Default);
+                return name;
+            }
+            return null;
+        }
+
+        private static HitInfo BuildMeleeHit(BasePlayer attacker, BasePlayer target, HeldEntity held)
+        {
+            var origin = attacker.eyes.position;
+            var destination = target.transform.position + Vector3.up * 1.2f;
+            return new HitInfo
+            {
+                Initiator = attacker,
+                WeaponPrefab = held,
+                Weapon = held as AttackEntity,
+                HitEntity = target,
+                HitPositionWorld = destination,
+                HitNormalWorld = Vector3.up,
+                PointStart = origin,
+                PointEnd = destination,
+                DoHitEffects = true,
+                DoDecals = true,
+                UseProtection = true,
+                UseProtectionForNPCs = true,
+                DidHit = true,
+                damageTypes = new DamageTypeList(),
+            };
+        }
+
+        private static void AimAt(BasePlayer attacker, BasePlayer target)
+        {
+            var destination = target.transform.position + Vector3.up * 1.2f;
+            attacker.eyes.rotation = Quaternion.LookRotation(destination - attacker.eyes.position);
+        }
+
+        private void ReportAiKill(string aiId, BasePlayer victim, string weapon, Avatar avatar)
         {
             if (victim == null || !config.ReportAiDeaths) return;
             ulong victimId = victim.userID;
@@ -448,13 +807,17 @@ namespace Oxide.Plugins
                 ["ai_id"] = aiId,
                 ["victim_id"] = victimId,
                 ["victim_name"] = victim.displayName ?? "",
-                ["weapon"] = "rock",
-                ["damage"] = config.CombatDamage,
+                ["weapon"] = weapon ?? "",
+                ["damage"] = avatar?.DamageDealt ?? 0f,
+                ["assists"] = AssistIds(victimId, "ai:" + aiId),
+                ["loot_items"] = LootCount(victim),
+                ["loot_loss"] = LootCount(victim),
+                ["fight_duration_seconds"] = FightSeconds(avatar),
             };
             QueueGenesisEvent("ai_killed_human", aiId, "human:" + victimId, payload);
         }
 
-        private void SendAiDeath(string aiId, Avatar avatar, BasePlayer killer)
+        private void SendAiDeath(string aiId, Avatar avatar, BasePlayer killer, HitInfo info = null)
         {
             if (!config.ReportAiDeaths) return;
             var position = avatar?.Entity != null ? avatar.Entity.transform.position : Vector3.zero;
@@ -467,6 +830,10 @@ namespace Oxide.Plugins
                 ["killer_id"] = killerId,
                 ["killer_name"] = killer?.displayName ?? "",
                 ["death_cause"] = killer != null ? "combat" : "world",
+                ["weapon"] = WeaponName(info),
+                ["loot_items"] = LootCount(avatar?.Entity as BasePlayer),
+                ["damage_dealt"] = avatar?.DamageDealt ?? 0f,
+                ["fight_duration_seconds"] = FightSeconds(avatar),
                 ["position"] = new[] { position.x, position.y, position.z },
             };
             QueueGenesisEvent("ai_died", aiId, killer != null ? "human:" + killerId : "world", payload);
@@ -583,6 +950,7 @@ namespace Oxide.Plugins
             if (belt == null) return;
             // Remove any prefab/NPC loadout so the AI starts with only the configured starter kit.
             player.inventory.Strip();
+            Item first = null;
             foreach (var shortname in config.StarterItems ?? new List<string>())
             {
                 if (string.IsNullOrEmpty(shortname)) continue;
@@ -596,7 +964,12 @@ namespace Oxide.Plugins
                 {
                     PrintWarning($"KobaGenesisAgent could not place starter item {shortname} in the belt.");
                 }
+                else if (first == null)
+                {
+                    first = item;
+                }
             }
+            if (first != null) player.UpdateActiveItem(first.uid);
         }
 
         private Vector3 RandomPoint(Vector3 origin)
@@ -620,13 +993,24 @@ namespace Oxide.Plugins
                 if (player != null && player.IsDead()) continue;
                 var position = entity.transform.position;
                 var offset = avatar.Target - position;
-                if (offset.sqrMagnitude < 0.25f)
+                var arrived = offset.sqrMagnitude < 0.25f;
+                if (arrived)
                 {
                     avatar.Target = RandomPoint(avatar.Home);
-                    continue;
                 }
+                if (TryNavigate(entity, avatar.Target)) continue;
+                if (arrived) continue;
                 entity.transform.position = position + offset.normalized * config.MoveSpeed;
             }
+        }
+
+        private bool TryNavigate(BaseEntity entity, Vector3 destination)
+        {
+            if (!config.UseNavmesh || entity == null) return false;
+            var navigator = entity.GetComponent<BaseNavigator>();
+            if (navigator == null) return false;
+            navigator.SetNavMeshEnabled(true);
+            return navigator.SetDestination(destination, config.NavmeshSpeedFraction);
         }
 
         private static string PayloadString(Dictionary<string, object> payload, params string[] keys)
