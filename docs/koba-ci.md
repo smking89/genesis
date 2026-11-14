@@ -47,3 +47,5 @@ the job's pass/fail status.
 
 The real-client workflow is manual-only because it needs a dedicated Steam/Rust
 runner. See [`koba-real-client-ci.md`](koba-real-client-ci.md).
+
+Temporary verification note for the docs-only CI path.
