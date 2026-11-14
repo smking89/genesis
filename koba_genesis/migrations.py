@@ -35,7 +35,7 @@ def migrate_state(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("state schema_version must be an integer") from exc
     if version > CURRENT_STATE_SCHEMA_VERSION:
         raise ValueError(
-            f"unsupported KOBA GENESIS state schema {version}; "
+            f"unsupported GENESIS state schema {version}; "
             f"latest is {CURRENT_STATE_SCHEMA_VERSION}"
         )
     migrated = dict(payload)

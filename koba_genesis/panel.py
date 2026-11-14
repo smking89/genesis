@@ -1,16 +1,21 @@
-"""Dependency-free Genesis operations dashboard."""
+"""Dependency-free GENESIS internal operations dashboard."""
 
 from __future__ import annotations
 
+import secrets
 
-def render_panel() -> str:
+_WIDTH_CLASSES = "".join(f".w-{value} {{ width: {value}%; }}" for value in range(101))
+
+
+def render_panel(nonce: str | None = None) -> str:
+    nonce = nonce or secrets.token_urlsafe(16)
     return """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GENESIS — World Control</title>
-<style>
+<title>GENESIS — AI Population Control</title>
+<style nonce="__CSP_NONCE__">
 :root {
   color-scheme: light;
   --paper: #f6f7f9;
@@ -25,6 +30,7 @@ def render_panel() -> str:
   --warm: #d97706;
   --hot: #f80801;
   --blue: #3b82f6;
+  --data-ai: #5f6b7a;
   --mono: "SFMono-Regular", "Cascadia Code", "Roboto Mono", Consolas, monospace;
   --sans: Inter, "Neue Haas Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
@@ -33,7 +39,7 @@ def render_panel() -> str:
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
-  min-width: 320px;
+  min-width: 0;
   min-height: 100vh;
   background:
     radial-gradient(circle at 88% 5%, rgba(248,8,1,.08), transparent 27rem),
@@ -42,6 +48,13 @@ body {
   font: 14px/1.45 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
+.panel-head.flush { padding: 0; }
+.activity-list.flush-x { padding-left: 0; padding-right: 0; }
+.mt-14 { margin-top: 14px; }
+.stats-grid.split-even { grid-template-columns: 1fr 1fr; }
+.inline-note { font: 10px var(--sans); color: var(--muted); }
+.roster-label { width: 100%; font-size: 10px; color: var(--muted); text-transform: uppercase; }
+__WIDTH_CLASSES__
 button, input, select { font: inherit; }
 button { color: inherit; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
@@ -57,12 +70,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   grid-template-columns: 170px minmax(0, 1fr);
   position: relative;
   overflow: hidden;
+  overflow: clip;
   background: var(--sheet);
   border: 1px solid var(--line);
   box-shadow: 0 24px 70px rgba(11,11,11,.08);
 }
 .rail {
-  position: relative;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: calc(100vh - 32px);
   z-index: 5;
   display: flex;
   flex-direction: column;
@@ -119,7 +136,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .rail-foot strong { color: var(--ink); font-weight: 600; }
 .workspace { min-width: 0; display: flex; flex-direction: column; }
 .topbar {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 27;
   min-height: 98px;
   padding: 18px 28px;
   display: grid;
@@ -240,6 +259,125 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   font-size: 14px;
   line-height: 1.55;
 }
+.definition {
+  max-width: 780px;
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1.5;
+  font-weight: 650;
+  letter-spacing: -.015em;
+}
+.scope-note {
+  max-width: 720px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.status-strip {
+  position: sticky;
+  top: 98px;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--line);
+  box-shadow: 0 8px 24px rgba(11,11,11,.08);
+}
+.status-item { min-width: 0; padding: 11px 14px; background: var(--card); }
+.status-item span {
+  display: block;
+  color: var(--muted);
+  font: 700 8px var(--mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.status-item b { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.status-item b.good { color: #15803d; }
+.status-item b.bad { color: var(--hot); }
+.overview-connect {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0 0 14px;
+  padding: 15px 17px;
+}
+.overview-connect b { display: block; font-size: 13px; }
+.overview-connect p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
+.overview-connect .token-form { flex: 1 1 360px; max-width: 520px; }
+.primary-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 17px; }
+.metrics.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.overview-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.learning-list { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 8px 20px 13px; list-style: none; }
+.learning-list li { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px dashed var(--line); font-size: 11px; }
+.learning-list li:last-child { border-bottom: 0; }
+.learning-list span { color: var(--muted); }
+.learning-list b { font: 800 12px var(--sans); text-align: right; }
+.learning-list b.long { max-width: 60%; font-size: 10px; font-weight: 650; line-height: 1.35; }
+.health-lead { padding: 17px 19px; font-size: 17px; font-weight: 850; letter-spacing: -.02em; }
+.meter-help { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; }
+.server-fullness { margin: 16px 0 13px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 12px; background: #fafaf5; }
+.fullness-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.fullness-top b { font: 900 25px/1 var(--sans); letter-spacing: -.055em; }
+.fullness-top span { color: var(--muted); font: 9px var(--mono); text-transform: uppercase; }
+.fullness-track { display: flex; height: 12px; margin-top: 9px; overflow: hidden; border: 1px solid var(--line); border-radius: 99px; background: #f0f0e8; }
+.fullness-track i { display: block; height: 100%; flex: 0 0 auto; }
+.fullness-ai { background: var(--data-ai); }
+.fullness-human { background: var(--accent); }
+.fullness-waiting { background: repeating-linear-gradient(135deg, #b8b8ad 0 4px, #e7e7de 4px 8px); }
+.fullness-key { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 7px; color: var(--muted); font: 9px var(--mono); text-transform: uppercase; }
+.fullness-key i { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 2px; }
+.presence-panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.presence-grid { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(160px, 1fr); gap: 9px; align-items: end; }
+.presence-target { padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fafaf5; }
+.presence-target span { display: block; color: var(--muted); font: 8px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.presence-target b { display: block; margin-top: 4px; font-size: 13px; }
+.presence-target small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
+.presence-warning { margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--warm); border-radius: 6px; background: #fff9e7; color: #6e5210; font-size: 10px; line-height: 1.4; }
+.citizen-table { overflow-x: auto; }
+.citizen-head, .citizen-row {
+  min-width: 780px;
+  display: grid;
+  grid-template-columns: minmax(210px, 1.55fr) 125px minmax(135px, 1fr) minmax(120px, .9fr) 98px 92px;
+  align-items: center;
+  gap: 10px;
+}
+.citizen-head {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: #fafaf5;
+  color: var(--muted);
+  font: 700 8px var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.citizen-row { padding: 11px 16px; border-bottom: 1px solid var(--line); }
+.citizen-row:last-child { border-bottom: 0; }
+.citizen-row:hover { background: #fafaf3; }
+.citizen-name { min-width: 0; display: flex; align-items: center; gap: 9px; }
+.citizen-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.citizen-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 9px var(--mono); }
+.citizen-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.citizen-cell strong { color: var(--ink); font-weight: 750; }
+.mood-pill { display: inline-block; padding: 4px 7px; border-radius: 999px; font: 700 8px var(--mono); text-transform: uppercase; }
+.mood-calm { background: #e9f9ee; color: #15803d; }
+.mood-excited { background: #fff3d5; color: #9b6b09; }
+.mood-stressed { background: #fff0e2; color: #b45309; }
+.mood-angry { background: #fff0f0; color: #b32e2e; }
+.mood-vengeful { background: #f7e8ff; color: #7e22ce; }
+.mood-grieving { background: #edf1ff; color: #304eb6; }
+.mood-generous { background: #e8f7ff; color: #0369a1; }
+.mood-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 2px 10px; color: var(--muted); font: 9px var(--mono); text-transform: uppercase; }
+.event-form { display: grid; gap: 10px; margin-top: 16px; }
+.event-form label { display: grid; gap: 5px; color: var(--muted); font: 700 9px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.event-form select, .event-form input { width: 100%; height: 41px; padding: 0 10px; border: 1.5px solid var(--line-strong); border-radius: 9px; background: #fafaf5; color: var(--ink); font: 12px var(--sans); }
+.event-form .primary-button { justify-self: start; margin-top: 2px; }
 .hero-status {
   width: 286px;
   flex: 0 0 auto;
@@ -322,14 +460,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   border: 1px solid var(--line);
   border-radius: 50%;
 }
-.metric.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
-.metric.primary::after { border-color: #333; }
 .metric .metric-label { position: relative; z-index: 1; color: var(--muted); font: 700 9px var(--mono); letter-spacing: .13em; text-transform: uppercase; }
-.metric.primary .metric-label { color: #bdbdb7; }
 .metric .metric-value { position: relative; z-index: 1; margin: 10px 0 6px; font-size: 42px; line-height: .9; font-weight: 950; letter-spacing: -.07em; }
-.metric.primary .metric-value { color: #fff; }
 .metric .metric-note { position: relative; z-index: 1; color: var(--muted); font-size: 11px; }
-.metric.primary .metric-note { color: #bdbdb7; }
+.metric.attention { background: #fff9e7; border-color: #efd49a; }
+.metric.attention .metric-label { color: #9b6b09; }
+.metric.attention .metric-value { color: #7a5200; }
 .overview-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, .85fr); gap: 14px; }
 .panel {
   background: var(--card);
@@ -374,14 +510,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   border-radius: 7px;
   background: #f1f1ea;
 }
-.pop-ai { background: var(--ink); }
+.pop-ai { background: var(--data-ai); }
 .pop-human { background: var(--accent); border-left: 1px solid rgba(0,0,0,.16); }
 .pop-queued { background: repeating-linear-gradient(135deg, #b8b8ad 0 4px, #e7e7de 4px 8px); border-left: 1px solid rgba(0,0,0,.16); }
 .pop-value { text-align: right; font: 900 15px var(--mono); }
 .pop-value span { display: block; color: var(--muted); font: 9px var(--mono); font-weight: 400; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 13px; padding: 0 20px 17px; color: var(--muted); font: 9px var(--mono); text-transform: uppercase; }
 .chart-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 2px; vertical-align: -1px; }
-.legend-ai { background: var(--ink); }
+.legend-ai { background: var(--data-ai); }
 .legend-human { background: var(--accent); }
 .legend-queued { background: #c8c8bd; }
 .activity-list { list-style: none; margin: 0; padding: 13px 20px 12px; }
@@ -446,9 +582,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   cursor: pointer;
   transition: transform .15s ease, box-shadow .15s ease;
 }
-.primary-button { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(248,8,1,.18); }
+.primary-button { background: var(--card); border-color: var(--ink); color: var(--ink); box-shadow: 0 2px 0 rgba(0,0,0,.06); }
+.primary-button.accent { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(248,8,1,.18); }
 .secondary-button { background: var(--card); }
 .primary-button:hover, .secondary-button:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(11,11,11,.09); }
+.primary-button.accent:hover { box-shadow: 0 8px 20px rgba(248,8,1,.24); }
 .primary-button:disabled, .secondary-button:disabled { opacity: .5; cursor: wait; transform: none; }
 .setup-note { margin: 11px 0 0; color: var(--muted); font-size: 10px; }
 .fact-list { margin: 0; }
@@ -508,7 +646,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   color: var(--ink);
   font: 10px var(--mono);
 }
-.server-controls .secondary-button { margin-left: auto; }
+.server-controls .secondary-button { margin-left: 0; }
 .health-summary { display: grid; grid-template-columns: 1.1fr .9fr; gap: 14px; align-items: start; }
 .health-meters { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
 .meter-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; color: var(--muted); font: 9px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
@@ -535,7 +673,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .mix-row { display: grid; grid-template-columns: 110px 1fr 28px; align-items: center; gap: 8px; font: 9px var(--mono); text-transform: uppercase; }
 .mix-row span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
 .mix-track { height: 7px; overflow: hidden; border-radius: 99px; background: #f0f0e8; }
-.mix-track i { display: block; height: 100%; background: var(--ink); }
+.mix-track i { display: block; height: 100%; background: var(--data-ai); }
 .mix-row b { text-align: right; font-weight: 600; }
 .npc-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .search-box { position: relative; flex: 1 1 240px; }
@@ -556,6 +694,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .npc-filter { height: 40px; max-width: 190px; padding: 0 8px; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--card); color: var(--ink); font: 10px var(--mono); }
 .npc-count { margin: 0 2px 9px; color: var(--muted); font: 9px var(--mono); text-transform: uppercase; }
 .npc-list { overflow: hidden; border: 1px solid var(--line); border-radius: 17px; background: var(--card); box-shadow: 0 8px 24px rgba(11,11,11,.05); }
+.npc-list.citizen-table { overflow-x: auto; }
 .npc-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .npc-row:last-child { border-bottom: 0; }
 .npc-row:hover { background: #fafaf3; }
@@ -602,18 +741,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   backdrop-filter: blur(15px);
 }
 .dock-item {
-  width: 54px;
-  height: 50px;
-  display: grid;
-  place-items: center;
+  width: 74px;
+  height: 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   border: 0;
   border-radius: 13px;
   background: transparent;
   cursor: pointer;
   transition: background .16s ease, transform .16s ease;
 }
-.dock-item svg { width: 27px; height: 27px; }
+.dock-item svg { width: 26px; height: 26px; }
+.dock-item span { font: 750 8px var(--sans); letter-spacing: .01em; white-space: nowrap; }
 .dock-item:hover { background: #f0f0e8; transform: translateY(-2px); }
+.dock-item:disabled { opacity: .48; cursor: not-allowed; transform: none; }
 .dock-item.active { background: var(--accent-soft); color: var(--accent); }
 .dock-plus {
   width: 72px;
@@ -624,9 +768,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   place-items: center;
   border: 1.5px solid var(--accent);
   border-radius: 22px;
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 5px 14px rgba(248,8,1,.18);
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 5px 14px rgba(11,11,11,.12);
   cursor: pointer;
   transition: transform .16s ease, box-shadow .16s ease;
 }
@@ -665,9 +809,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   transform: translate(-50%, 15px);
   border: 1.5px solid var(--ink);
   border-radius: 10px;
-  background: var(--ink);
-  color: #fff;
-  box-shadow: 0 12px 30px rgba(248,8,1,.24);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 12px 30px rgba(11,11,11,.18);
   font-size: 12px;
   opacity: 0;
   pointer-events: none;
@@ -679,7 +823,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 @keyframes rise { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 1080px) {
-  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics, .metrics.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-grid, .health-summary { grid-template-columns: 1fr; }
   .server-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero { align-items: flex-start; flex-direction: column; }
@@ -695,8 +839,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .brand { font-size: 37px; }
   .top-meta .eyebrow { font-size: 8px; }
   .top-meta .live-dot { display: none; }
-  .icon-button { width: 38px; height: 38px; }
+  .icon-button { width: 44px; height: 44px; }
   .content { padding: 23px 18px 140px; }
+  .rail { height: calc(100vh - 18px); }
+  .status-strip { top: 78px; }
   .bottom-nav { left: 50%; width: calc(100vw - 28px); bottom: 17px; }
   .split, .stats-columns { grid-template-columns: 1fr; }
   .server-stat-grid { grid-template-columns: repeat(2, 1fr); }
@@ -704,19 +850,24 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 @media (max-width: 560px) {
   .app { width: 100%; margin: 0; min-height: 100vh; border-left: 0; border-right: 0; box-shadow: none; }
   .app { grid-template-columns: 1fr; }
-  .rail { position: static; z-index: 20; width: 100%; height: auto; flex-direction: row; justify-content: space-around; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--line-strong); background: rgba(251,251,247,.97); }
+  .rail { position: sticky; top: 0; z-index: 29; width: 100%; height: auto; align-self: auto; flex-direction: row; justify-content: space-around; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--line-strong); background: rgba(251,251,247,.97); }
   .rail-link { width: 19%; min-height: 53px; gap: 3px; border-radius: 12px; font-size: 8px; }
   .rail-link svg { width: 21px; height: 21px; }
   .rail-link.active { box-shadow: none; }
   .workspace { width: 100%; }
   .content { padding: 19px 14px 112px; }
-  .topbar { grid-template-columns: auto 1fr auto; padding: 12px 14px; min-height: 72px; }
+  .topbar { position: sticky; top: 69px; z-index: 28; grid-template-columns: auto 1fr auto; padding: 12px 14px; min-height: 72px; background: rgba(255,255,255,.97); box-shadow: 0 6px 18px rgba(11,11,11,.06); }
   .top-meta { gap: 5px; }
   .top-meta .eyebrow { display: none; }
-  .brand { justify-self: start; margin-left: 3px; font-size: 34px; }
+  .brand { justify-self: start; margin-left: 3px; font-size: 27px; }
   .top-actions { gap: 6px; }
   .hero h2 { font-size: 38px; }
-  .metrics { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .metrics, .metrics.five { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .status-strip { grid-template-columns: 1fr 1fr; top: 141px; }
+  .status-item:nth-child(3) { grid-column: 1 / -1; }
+  .overview-connect { align-items: stretch; flex-direction: column; }
+  .overview-connect .token-form { max-width: none; }
+  .presence-grid { grid-template-columns: 1fr; }
   .metric { min-height: 112px; padding: 13px; border-radius: 14px; }
   .metric .metric-value { font-size: 34px; }
   .metric .metric-note { font-size: 9px; }
@@ -732,6 +883,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .bottom-nav { height: 60px; bottom: 17px; border-radius: 18px; }
   .dock-item { width: 46px; height: 44px; }
   .dock-item svg { width: 24px; height: 24px; }
+  .dock-item span { display: none; }
   .dock-plus { width: 60px; height: 60px; margin-top: -26px; border-radius: 18px; }
   .dock-plus svg { width: 27px; height: 27px; }
   .npc-row { padding: 10px 11px; grid-template-columns: 35px minmax(0, 1fr) auto; gap: 8px; }
@@ -745,51 +897,48 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 <body>
 <div class="app">
   <aside class="rail" aria-label="Genesis sections">
-    <button class="rail-link" data-go="setup" type="button" aria-label="Setup">
+    <button class="rail-link" data-go="setup" type="button" aria-label="Settings">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 20 11-11"/><path d="m21 4 1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/><path d="m7 17 2 2"/><path d="M7 5v4M5 7h4"/><path d="m24 23 1.5 3 3 1.5-3 1.5L24 32l-1.5-3-3-1.5 3-1.5z"/></svg>
-      <span>setup</span>
+      <span>Settings</span>
     </button>
     <button class="rail-link" data-go="servers" type="button" aria-label="Servers">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="22" height="7" rx="2"/><rect x="5" y="15" width="22" height="7" rx="2"/><rect x="5" y="25" width="22" height="3" rx="1.5"/><path d="M9 8.5h.01M9 18.5h.01M13 8.5h.01M13 18.5h.01"/></svg>
-      <span>server</span>
+      <span>Servers</span>
     </button>
-    <button class="rail-link" data-go="health" type="button" aria-label="Health">
+    <button class="rail-link" data-go="health" type="button" aria-label="Performance">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17h6l2.5-8 4 15 3-10 2 3h6.5"/></svg>
-      <span>health</span>
+      <span>Performance</span>
     </button>
-    <button class="rail-link" data-go="stats" type="button" aria-label="Stats">
+    <button class="rail-link" data-go="stats" type="button" aria-label="Trends">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M7 26V15h5v11M14 26V7h5v19M21 26V11h5v15"/><path d="M4 26h24"/></svg>
-      <span>stats</span>
+      <span>Trends</span>
     </button>
-    <button class="rail-link" data-go="npcs" type="button" aria-label="NPCs">
+    <button class="rail-link" data-go="npcs" type="button" aria-label="AI citizens">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="9" width="20" height="16" rx="5"/><path d="M11 15h.01M21 15h.01M12 20h8M16 9V5M13 5h6"/></svg>
-      <span>NPCs</span>
+      <span>AI citizens</span>
     </button>
-    <div class="rail-foot"><span>world control</span><strong id="rail-tick">tick —</strong></div>
+    <div class="rail-foot"><span>AI population</span><strong id="rail-tick">world step —</strong></div>
   </aside>
 
   <div class="workspace">
     <header class="topbar">
       <div class="top-meta">
-        <span class="eyebrow">KOBA WORLD <b id="sync-note">OFFLINE</b></span>
+        <span class="eyebrow">GENESIS <b id="sync-note">OFFLINE</b></span>
         <i id="live-dot" class="live-dot" aria-hidden="true"></i>
       </div>
       <h1 class="brand">GENESIS<span class="brand-mark">.</span></h1>
       <div class="top-actions">
         <button id="refresh-button" class="icon-button" type="button" aria-label="Refresh data" title="Refresh data">
-          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M26 10v7h-7"/><path d="M6 22v-7h7"/><path d="M8.8 12.2a10 10 0 0 1 16.4-2.9L26 17M6 15l.8 7.7a10 10 0 0 0 16.4-2.5"/></svg>
-        </button>
-        <button id="help-button" class="icon-button" type="button" aria-label="Setup and support" title="Setup and support" data-go="setup">
-          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 19v-4a9 9 0 0 1 18 0v4"/><path d="M7 18H5.5A2.5 2.5 0 0 0 3 20.5v1A2.5 2.5 0 0 0 5.5 24H7zM25 18h1.5a2.5 2.5 0 0 1 2.5 2.5v1a2.5 2.5 0 0 1-2.5 2.5H25z"/><path d="M25 24c0 2.2-2.7 4-6 4"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
         <button id="menu-button" class="icon-button" type="button" aria-label="Open system menu" title="System menu" aria-expanded="false">
           <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M10 9h16M8 16h16M12 23h12"/><circle cx="6" cy="9" r="1.4" fill="currentColor" stroke="none"/><circle cx="4" cy="16" r="1.4" fill="currentColor" stroke="none"/><circle cx="8" cy="23" r="1.4" fill="currentColor" stroke="none"/></svg>
         </button>
       </div>
       <div id="menu-popover" class="menu-popover" hidden>
-        <button data-go="health" type="button">System health <small>CPU / RAM / FPS</small></button>
-        <button data-go="setup" type="button">Operator setup <small>token + bridge</small></button>
-        <a href="/health" target="_blank" rel="noreferrer">Raw health JSON <small>↗</small></a>
+        <button data-go="health" type="button">Performance <small>CPU / RAM / FPS</small></button>
+        <button data-go="setup" type="button">Settings <small>access + bridge</small></button>
+        <a href="/health" target="_blank" rel="noreferrer">Raw service health <small>↗</small></a>
       </div>
     </header>
 
@@ -797,110 +946,153 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
       <section class="view active" data-view="overview">
         <div class="hero">
           <div class="hero-copy">
-            <p class="eyebrow">WORLD BOOST CONTROL / LIVE OPERATIONS</p>
-            <h2>Keep the island<br><em>alive.</em></h2>
-            <p class="lede">One control room for the synthetic population, server pressure, and every signal coming back from the Rust bridge.</p>
-          </div>
-          <div class="hero-status">
-            <div class="status-top"><span>World state</span><i id="orb" class="status-orb" aria-hidden="true"></i></div>
-            <strong id="ov-world-state">STANDBY</strong>
-            <div id="ov-status-copy" class="status-copy">Connect an operator token to open the live feed.</div>
-            <div class="status-foot"><span id="ov-tick">tick —</span><span>declared AI only</span></div>
+            <p class="eyebrow">AI POPULATION / LIVE OPERATIONS</p>
+            <h2>Run your AI<br><em>population.</em></h2>
+            <p class="definition">GENESIS manages AI citizens on your game servers — how many join, how they behave, and how the world reacts — without creating real player accounts.</p>
+            <p class="scope-note">This is the operator dashboard for AI population and world behavior — not a game client, bot farm, or host metrics tool.</p>
           </div>
         </div>
-        <div id="overview-banner" class="banner">No live data yet. Open setup and connect an operator token.</div>
-        <div class="metrics">
-          <article class="metric primary">
-            <span class="metric-label">AI online</span>
+        <div class="status-strip" role="group" aria-label="Service status">
+          <div class="status-item"><span>Service status</span><b id="service-status" aria-live="polite">Offline</b></div>
+          <div class="status-item"><span>Last update</span><b id="last-update">No data yet</b></div>
+          <div class="status-item"><span>Safety boundary</span><b>AI only — no real accounts</b></div>
+        </div>
+        <article id="overview-connect" class="panel overview-connect" hidden>
+          <div><b>Connect to GENESIS</b><p>Paste the key from the generated <code>&lt;state&gt;.token</code> file, or enter the token you started with.</p></div>
+          <form id="overview-token-form" class="token-form">
+            <label class="sr-only" for="overview-token">Operator access key</label>
+            <input id="overview-token" type="password" autocomplete="off" spellcheck="false" placeholder="paste operator access key">
+            <button class="primary-button" type="submit">Connect</button>
+          </form>
+        </article>
+        <div id="overview-banner" class="banner">No live data yet. Paste your operator access key above, or open Settings.</div>
+        <div class="metrics five">
+          <article class="metric">
+            <span class="metric-label">AI in game now</span>
             <strong id="ov-ai" class="metric-value">—</strong>
-            <span id="ov-ai-sub" class="metric-note">awaiting server rows</span>
+            <span id="ov-ai-sub" class="metric-note">Across all servers</span>
           </article>
           <article class="metric">
-            <span class="metric-label">Humans online</span>
+            <span class="metric-label">Real players online</span>
             <strong id="ov-humans" class="metric-value">—</strong>
-            <span id="ov-humans-sub" class="metric-note">across the network</span>
+            <span id="ov-humans-sub" class="metric-note">Reported by the game</span>
           </article>
-          <article class="metric">
-            <span class="metric-label">In queue</span>
+          <article id="metric-queued" class="metric">
+            <span class="metric-label">AI waiting to join</span>
             <strong id="ov-queued" class="metric-value">—</strong>
-            <span id="ov-queued-sub" class="metric-note">waiting for capacity</span>
+            <span id="ov-queued-sub" class="metric-note">When the server is full</span>
           </article>
           <article class="metric">
-            <span class="metric-label">Live signals</span>
-            <strong id="ov-events" class="metric-value">—</strong>
-            <span id="ov-events-sub" class="metric-note">recent public events</span>
+            <span class="metric-label">AI target</span>
+            <strong id="ov-target" class="metric-value">—</strong>
+            <span id="ov-target-sub" class="metric-note">What AI presence is aiming for</span>
           </article>
+          <article class="metric">
+            <span class="metric-label">Simulation step</span>
+            <strong id="ov-simulation" class="metric-value">—</strong>
+            <span id="ov-simulation-sub" class="metric-note">How many times the world has advanced</span>
+          </article>
+        </div>
+        <div class="primary-actions">
+          <button id="ov-advance" class="primary-button accent" type="button">Advance world once</button>
+          <button id="ov-throttle" class="secondary-button" type="button">Pause auto growth</button>
+          <button id="ov-refresh" class="secondary-button" type="button">Refresh</button>
         </div>
         <div class="overview-grid">
           <article class="panel">
             <div class="panel-head">
-              <div><h3>Population balance</h3><p id="population-note">AI, humans, and queued identities by server.</p></div>
+              <div><h3>How full each server is</h3><p id="population-note">AI citizens, real players, and AI waiting by server.</p></div>
               <button class="text-button" data-go="servers" type="button">Manage servers →</button>
             </div>
             <div id="population-chart" class="population-chart"><div class="empty-state">No server telemetry yet.</div></div>
-            <div class="chart-legend"><span><i class="legend-ai"></i>AI online</span><span><i class="legend-human"></i>humans</span><span><i class="legend-queued"></i>queued</span></div>
+            <div class="chart-legend"><span><i class="legend-ai"></i>AI in game</span><span><i class="legend-human"></i>real players</span><span><i class="legend-queued"></i>AI waiting</span></div>
           </article>
-          <article class="panel">
-            <div class="panel-head">
-              <div><h3>Live signal</h3><p>Latest public events from the simulation.</p></div>
-              <button class="text-button" data-go="stats" type="button">All signals →</button>
-            </div>
-            <ol id="activity-list" class="activity-list"><li class="empty-state">No events in this tick yet.</li></ol>
-          </article>
+          <div class="overview-stack">
+            <article class="panel">
+              <div class="panel-head">
+                <div><h3>What just happened</h3><p>Plain-language events from the latest world steps.</p></div>
+                <button class="text-button" data-go="stats" type="button">See trends →</button>
+              </div>
+              <ol id="activity-list" class="activity-list"><li class="empty-state">No events yet. Advance the world or inject a world event.</li></ol>
+            </article>
+            <article class="panel">
+              <div class="panel-head">
+                <div><h3>What GENESIS is learning from live play</h3><p>Names, social style, and base-building patterns improve over time.</p></div>
+              </div>
+              <ul id="learning-home" class="learning-list"><li><span>No live samples yet.</span><b>—</b></li></ul>
+            </article>
+          </div>
         </div>
-        <div class="section-head"><div><h3>Server floor</h3><p>Population targets and capacity at a glance.</p></div><button class="text-button" data-go="servers" type="button">View all →</button></div>
-        <div id="overview-servers" class="server-strip"><div class="empty-state">Connect to see server health.</div></div>
+        <div class="section-head"><div><h3>Servers</h3><p>Population, AI presence, and who is on each server.</p></div><button class="text-button" data-go="servers" type="button">View all →</button></div>
+        <div id="overview-servers" class="server-strip"><div class="empty-state">Connect to see servers.</div></div>
       </section>
 
       <section class="view" data-view="setup">
         <div class="view-head">
-          <div><p class="eyebrow">CONFIGURATION / OPERATOR ACCESS</p><h2>Setup</h2><p>Connect this browser to the Genesis service. The token stays in this browser tab for the session.</p></div>
+          <div><p class="eyebrow">CONFIGURATION / OPERATOR ACCESS</p><h2>Settings</h2><p>Operator access, service connection, and safety options for this GENESIS instance.</p></div>
           <div class="head-actions"><button id="setup-refresh" class="secondary-button" type="button">Refresh state</button></div>
         </div>
         <div class="setup-stack">
-          <div id="setup-message" class="banner">No operator token yet. Paste the token printed by the service.</div>
+          <div id="setup-message" class="banner">No operator access key yet. Paste the key printed when the service starts.</div>
           <div class="split">
             <article class="panel setup-card">
-              <h3>Operator access</h3>
-              <p>Every dashboard read and write uses the same bearer token as the service API.</p>
+              <h3>Operator access key</h3>
+              <p>Shown when you start the GENESIS service. Keep it private.</p>
               <form id="token-form" class="token-form">
-                <label class="sr-only" for="token">Operator token</label>
-                <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="paste operator token">
-                <button class="primary-button" type="submit">Connect</button>
+                <label class="sr-only" for="token">Operator access key</label>
+                <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="paste operator access key">
+                <button class="primary-button" type="submit">Save key</button>
               </form>
-              <p class="setup-note">Use <code>--token</code> when starting the service, or copy the token printed at startup.</p>
+              <p class="setup-note">The key stays in this browser tab for the session. Copy it from the generated <code>&lt;state&gt;.token</code> file, or pass <code>--token</code> when starting the service.</p>
               <div class="setup-actions">
-                <button id="disconnect-button" class="secondary-button" type="button">Forget token</button>
-                <button id="setup-throttle" class="secondary-button" type="button">Soft throttle: —</button>
+                <button id="test-connection" class="secondary-button" type="button">Test connection</button>
+                <button id="disconnect-button" class="secondary-button" type="button">Clear session</button>
               </div>
+              <p id="connection-result" class="setup-note">Test connection checks the service at <code>/health</code>.</p>
             </article>
             <article class="panel setup-card">
-              <h3>Session state</h3>
+              <h3>Connection state</h3>
               <p>Live facts from the current service process.</p>
               <dl class="fact-list">
-                <div class="fact"><dt>Operator token</dt><dd id="token-state">MISSING</dd></div>
+                <div class="fact"><dt>Operator access key</dt><dd id="token-state">NOT SET</dd></div>
                 <div class="fact"><dt>Service</dt><dd id="service-state">—</dd></div>
-                <div class="fact"><dt>Simulation tick</dt><dd id="tick-state">—</dd></div>
-                <div class="fact"><dt>Adapter receipt</dt><dd id="adapter-state">—</dd></div>
-                <div class="fact"><dt>KobaCore telemetry</dt><dd id="telemetry-state">—</dd></div>
+                <div class="fact"><dt>Simulation step</dt><dd id="tick-state">—</dd></div>
+                <div class="fact"><dt>Last bridge receipt</dt><dd id="adapter-state">—</dd></div>
+                <div class="fact"><dt>Public-visibility telemetry</dt><dd id="telemetry-state">—</dd></div>
               </dl>
             </article>
           </div>
           <div class="split">
             <article class="panel setup-card">
-              <h3>Bridge contract</h3>
-              <p>The game-side bridge reads the declared-AI snapshot and publishes translated events.</p>
-              <p class="eyebrow">HTTP adapter</p>
-              <pre id="bridge-endpoint" class="code-line">/v1/adapter/publish</pre>
-              <p class="setup-note">Use <code>--adapter http --endpoint https://your-bridge</code> to point Genesis at a live server bridge.</p>
+              <h3>Growth safety</h3>
+              <p>Pause auto growth stops expanding the AI pool when the host is under load. AI citizens already in the world stay online.</p>
+              <div class="setup-actions">
+                <button id="setup-throttle" class="secondary-button" type="button">Pause auto growth: —</button>
+              </div>
+              <p class="setup-note">This does not change any server's AI target. Check Performance before raising AI presence.</p>
             </article>
             <article class="panel setup-card">
-              <h3>Visibility</h3>
-              <p>Control identifiers stay here. Game clients only see the declared-AI contract.</p>
+              <h3>Game bridge</h3>
+              <p>The game-side bridge reads the declared-AI snapshot and publishes translated world events.</p>
+              <p class="eyebrow">Bridge endpoint</p>
+              <pre id="bridge-endpoint" class="code-line">/v1/adapter/publish</pre>
+              <p class="setup-note">Use <code>--adapter http --endpoint https://your-bridge</code> to point GENESIS at a live game bridge.</p>
+            </article>
+          </div>
+          <div class="split">
+            <article class="panel setup-card">
+              <h3>About GENESIS</h3>
+              <p>GENESIS is the AI population and world brain for your servers. The game shows the avatars; GENESIS decides schedules, social ties, moods, and long-term consequences.</p>
+              <p class="setup-note">It is a simulation core for declared AI. It does not create game logins or real player accounts.</p>
+            </article>
+            <article class="panel setup-card">
+              <h3>Safety boundary</h3>
+              <p>Control identifiers stay here. Game clients only see declared AI.</p>
               <dl class="fact-list">
                 <div class="fact"><dt>AI tag</dt><dd id="tag-state">—</dd></div>
                 <div class="fact"><dt>Declaration</dt><dd class="good">DECLARED_AI = TRUE</dd></div>
-                <div class="fact"><dt>Soft throttle</dt><dd id="throttle-state">—</dd></div>
+                <div class="fact"><dt>Real accounts</dt><dd class="good">NONE CREATED</dd></div>
+                <div class="fact"><dt>Auto growth</dt><dd id="throttle-state">—</dd></div>
               </dl>
             </article>
           </div>
@@ -909,7 +1101,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 
       <section class="view" data-view="servers">
         <div class="view-head">
-          <div><p class="eyebrow">NETWORK / CAPACITY</p><h2>Servers</h2><p>Balance the synthetic population and keep room for humans. Boost changes take effect on the next brain pass.</p></div>
+          <div><p class="eyebrow">SERVERS / AI PRESENCE</p><h2>Servers</h2><p>For each server: how full it is, what you are asking GENESIS to do, and who is on it. Changes apply on the next world step.</p></div>
           <div class="head-actions"><button id="servers-refresh" class="secondary-button" type="button">Refresh</button></div>
         </div>
         <div id="server-list" class="server-list"><div class="empty-state">Connect to see servers.</div></div>
@@ -917,123 +1109,141 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 
       <section class="view" data-view="health">
         <div class="view-head">
-          <div><p class="eyebrow">HOST / RUNTIME</p><h2>Health</h2><p>Hardware pressure and the signals coming from each game server.</p></div>
+          <div><p class="eyebrow">PERFORMANCE / SAFETY</p><h2>Performance</h2><p>Is it safe to add more AI? Start with the status, then check host CPU, memory, and server smoothness.</p></div>
           <div class="head-actions"><button id="health-refresh" class="secondary-button" type="button">Sample now</button></div>
         </div>
-        <div id="health-banner" class="banner">Host telemetry is unavailable until the service is connected.</div>
+        <div id="health-banner" class="banner health-lead">Connect to GENESIS to check whether it is safe to add more AI.</div>
         <div class="health-summary">
           <article class="panel panel-pad">
-            <div class="panel-head" style="padding:0"><div><h3>Host pressure</h3><p id="health-summary">No sample yet.</p></div><span id="health-status" class="eyebrow">OFFLINE</span></div>
+            <div class="panel-head flush"><div><h3>Is it safe to add more AI?</h3><p id="health-summary">No sample yet.</p></div><span id="health-status" class="eyebrow">OFFLINE</span></div>
             <div id="health-meters" class="health-meters"></div>
-            <p class="setup-note" id="health-meta">CPU and RAM thresholds are evaluated without blocking the simulation.</p>
+            <p class="setup-note" id="health-meta">CPU and memory describe the host machine. Server FPS comes from game heartbeats.</p>
           </article>
           <article class="panel panel-pad">
-            <div class="panel-head" style="padding:0"><div><h3>Server signals</h3><p>Latest heartbeat values reported by the bridge.</p></div></div>
+            <div class="panel-head flush"><div><h3>Per-server smoothness</h3><p>Latest heartbeat values reported by the game.</p></div></div>
             <table class="health-table">
-              <thead><tr><th>Server</th><th>FPS</th><th>Entities</th><th>Queue</th></tr></thead>
+              <thead><tr><th>Server</th><th>FPS</th><th>World entities</th><th>AI waiting</th></tr></thead>
               <tbody id="health-server-list"><tr><td colspan="4">No server rows.</td></tr></tbody>
             </table>
           </article>
         </div>
-        <div class="section-head"><div><h3>Pressure policy</h3><p>Warnings never block a manual boost.</p></div></div>
-        <div class="panel panel-pad"><p class="lede">Warning at CPU &gt; 75%, RAM &gt; 80%, or FPS &lt; 30. Critical at CPU &gt; 90%, RAM &gt; 90%, or FPS &lt; 15. The service tells operators before they raise a target; it does not silently refuse the change.</p></div>
+        <div class="section-head"><div><h3>Pressure policy</h3><p>Warnings never block a manual change.</p></div></div>
+        <div class="panel panel-pad"><p class="lede">Warning at CPU &gt; 75%, memory &gt; 80%, or FPS &lt; 30. Critical at CPU &gt; 90%, memory &gt; 90%, or FPS &lt; 15. GENESIS tells operators before they raise AI presence; it does not silently refuse the change.</p></div>
       </section>
 
       <section class="view" data-view="stats">
         <div class="view-head">
-          <div><p class="eyebrow">SIMULATION / SIGNALS</p><h2>Stats</h2><p>The world model behind the population: society, learning, and the event stream.</p></div>
+          <div><p class="eyebrow">TRENDS / LEARNING</p><h2>Trends</h2><p>How the population, society, and learned behavior change over time.</p></div>
           <div class="head-actions"><button id="stats-refresh" class="secondary-button" type="button">Refresh</button></div>
         </div>
         <article class="panel panel-pad">
-          <div class="panel-head" style="padding:0"><div><h3>World model</h3><p id="stats-updated">Awaiting a tick.</p></div><span class="eyebrow">ENGINE SUMMARY</span></div>
-          <div id="stats-grid" class="stats-grid" style="margin-top:14px"></div>
+                      <div class="panel-head flush"><div><h3>Population model</h3><p id="stats-updated">Awaiting a world step.</p></div><span class="eyebrow">ENGINE SUMMARY</span></div>
+          <div id="stats-grid" class="stats-grid mt-14"></div>
         </article>
         <div class="stats-columns">
           <article class="panel panel-pad">
-            <div class="panel-head" style="padding:0"><div><h3>Society</h3><p>Civilizations, markets, and open story pressure.</p></div></div>
-            <div id="society-grid" class="stats-grid" style="grid-template-columns:1fr 1fr;margin-top:14px"></div>
+            <div class="panel-head flush"><div><h3>Society</h3><p>Civilizations, markets, and open story pressure.</p></div></div>
+            <div id="society-grid" class="stats-grid split-even mt-14"></div>
           </article>
           <article class="panel panel-pad">
-            <div class="panel-head" style="padding:0"><div><h3>Adaptive learning</h3><p>What the network has learned from the live server.</p></div></div>
+            <div class="panel-head flush"><div><h3>Adaptive learning</h3><p>What the network has learned from the live server.</p></div></div>
             <p id="learning-copy" class="learning-copy">No learning samples yet.</p>
             <div id="action-ledger" class="ledger"></div>
           </article>
         </div>
         <div class="stats-columns">
           <article class="panel panel-pad">
-            <div class="panel-head" style="padding:0"><div><h3>Recent event mix</h3><p>Public signals in the latest tick window.</p></div></div>
+            <div class="panel-head flush"><div><h3>Event mix</h3><p>What kinds of events are shaping the latest window.</p></div></div>
             <div id="event-mix" class="event-mix"><div class="empty-state">No events.</div></div>
           </article>
           <article class="panel panel-pad">
-            <div class="panel-head" style="padding:0"><div><h3>Recent signals</h3><p>Newest first, straight from the adapter.</p></div><button class="text-button" data-go="overview" type="button">Overview →</button></div>
-            <ol id="stats-activity" class="activity-list" style="padding-left:0;padding-right:0"><li class="empty-state">No events.</li></ol>
+            <div class="panel-head flush"><div><h3>What just happened</h3><p>Newest first, in plain language.</p></div><button class="text-button" data-go="overview" type="button">Overview →</button></div>
+            <ol id="stats-activity" class="activity-list flush-x"><li class="empty-state">No events.</li></ol>
           </article>
         </div>
       </section>
 
       <section class="view" data-view="npcs">
         <div class="view-head">
-          <div><p class="eyebrow">POPULATION / ROSTER</p><h2>NPCs</h2><p>Every declared-AI identity currently online or waiting for capacity.</p></div>
+          <div><p class="eyebrow">AI CITIZENS / ROSTER</p><h2>AI citizens</h2><p>Browse who is online or waiting, and how they feel. These are declared AI, never real player accounts.</p></div>
           <div class="head-actions"><button id="npc-refresh" class="secondary-button" type="button">Refresh</button></div>
         </div>
         <div class="npc-toolbar">
           <div class="search-box">
             <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="14" r="8"/><path d="m20 20 7 7"/></svg>
-            <label class="sr-only" for="npc-search">Search citizens</label>
-            <input id="npc-search" type="search" placeholder="Search by name, clan, faction..." autocomplete="off">
+            <label class="sr-only" for="npc-search">Search AI citizens</label>
+            <input id="npc-search" type="search" placeholder="Search by name, clan, faction, or mood" autocomplete="off">
           </div>
           <div id="npc-tabs" class="segmented" role="group" aria-label="Roster filter">
             <button class="active" data-roster-mode="active" type="button">Online</button>
-            <button data-roster-mode="queued" type="button">Queued</button>
+            <button data-roster-mode="queued" type="button">Waiting</button>
             <button data-roster-mode="all" type="button">All</button>
           </div>
           <label class="sr-only" for="npc-server-filter">Server</label>
           <select id="npc-server-filter" class="npc-filter"><option value="all">All servers</option></select>
         </div>
-        <p id="npc-count" class="npc-count">No citizens loaded.</p>
-        <div id="npc-list" class="npc-list"><div class="empty-state">Connect to see the declared-AI roster.</div></div>
-        <button id="npc-more" class="secondary-button load-more" type="button" hidden>Load more citizens</button>
+        <div class="mood-legend" aria-label="Mood legend"><span>Mood:</span><span class="mood-pill mood-calm">Calm</span><span class="mood-pill mood-excited">Excited</span><span class="mood-pill mood-stressed">Stressed</span><span class="mood-pill mood-angry">Angry</span><span class="mood-pill mood-vengeful">Vengeful</span><span class="mood-pill mood-grieving">Grieving</span><span class="mood-pill mood-generous">Generous</span></div>
+        <p id="npc-count" class="npc-count">No AI citizens loaded.</p>
+        <div id="npc-list" class="npc-list citizen-table"><div class="empty-state">No AI citizens loaded. Enter your operator access key on Overview and refresh.</div></div>
+        <button id="npc-more" class="secondary-button load-more" type="button" hidden>Load more AI citizens</button>
       </section>
     </main>
   </div>
 </div>
 
-<nav class="bottom-nav" aria-label="Dashboard actions">
-  <button class="dock-item" data-go="overview" type="button" aria-label="Home" title="Home">
+<nav class="bottom-nav" aria-label="Quick actions">
+  <button class="dock-item" data-go="overview" type="button" aria-label="Overview" title="Overview — snapshot of the whole network">
     <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 15 11-9 11 9v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M13 29v-9h6v9"/></svg>
+    <span>Overview</span>
   </button>
-  <button class="dock-item" data-go="npcs" data-focus-search="true" type="button" aria-label="Search citizens" title="Search citizens">
+  <button class="dock-item" data-go="npcs" data-focus-search="true" type="button" aria-label="Find a citizen" title="Find a citizen — search by name, clan, or mood">
     <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="14" r="8"/><path d="m20 20 7 7"/></svg>
+    <span>Find citizen</span>
   </button>
-  <button id="quick-button" class="dock-plus" type="button" aria-label="Quick controls" title="Quick controls">
+  <button id="event-button" class="dock-plus" type="button" aria-label="Add world event" title="Add world event — raid, festival, ritual, or story beat">
     <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M16 5v22M5 16h22"/></svg>
   </button>
-  <button class="dock-item" data-go="stats" type="button" aria-label="Signals" title="Signals">
-    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 24 8-14 5 7 4-5 5 7"/><path d="M4 28h24"/></svg>
+  <button id="publish-button" class="dock-item" type="button" aria-label="Plugin not linked" title="Plugin not linked" disabled>
+    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 15 24-10-7 22-5-8z"/><path d="m16 19 5-6"/></svg>
+    <span>Publish</span>
   </button>
-  <button class="dock-item" data-go="setup" type="button" aria-label="Operator profile" title="Operator profile">
+  <button class="dock-item" data-go="setup" type="button" aria-label="Operator profile" title="Profile — operator key, session, and settings">
     <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16" cy="11" r="5"/><path d="M6 28c1.5-5 4.8-7.5 10-7.5S24.5 23 26 28"/></svg>
+    <span>Profile</span>
   </button>
 </nav>
 
-<div id="quick-sheet" class="sheet-wrap" hidden>
+<div id="event-sheet" class="sheet-wrap" hidden>
   <div class="sheet-scrim" data-close-sheet="true"></div>
-  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="event-sheet-title">
     <div class="sheet-head">
-      <div><h3 id="sheet-title">Quick controls</h3><p>Small moves for the world brain.</p></div>
+      <div><h3 id="event-sheet-title">Add world event</h3><p>Give the world a nudge, then let GENESIS decide how citizens react.</p></div>
       <button class="sheet-close" data-close-sheet="true" type="button" aria-label="Close">×</button>
     </div>
-    <div class="sheet-actions">
-      <button class="sheet-action" data-action="tick" type="button"><span><b>Advance world</b><small>Run one simulation tick and publish the adapter snapshot.</small></span><span>↗</span></button>
-      <button id="sheet-throttle" class="sheet-action" data-action="throttle" type="button"><span><b>Soft throttle</b><small>Pause automatic identity-pool expansion without changing targets.</small></span><span id="sheet-throttle-state">—</span></button>
-      <button class="sheet-action" data-action="refresh" type="button"><span><b>Refresh feed</b><small>Pull the latest servers, events, and hardware sample.</small></span><span>↻</span></button>
-    </div>
+    <form id="event-form" class="event-form">
+      <label>Event type
+        <select id="event-kind">
+          <option value="raid">Raid — combat pressure and angry moods</option>
+          <option value="festival">Festival — more generous moods</option>
+          <option value="ritual">Ritual — calm, belief, and culture</option>
+          <option value="story_arc">Story beat — narrative pressure</option>
+        </select>
+      </label>
+      <label>Server
+        <select id="event-server"></select>
+      </label>
+      <label>What should happen?
+        <input id="event-note" maxlength="160" placeholder="For example: Raid on the eastern base" autocomplete="off">
+      </label>
+      <button id="event-submit" class="primary-button" type="submit">Inject event</button>
+    </form>
+    <p class="setup-note">Events are attributed to the operator and marked public. The world advances once so the event takes effect.</p>
   </section>
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script>
+<script nonce="__CSP_NONCE__">
 const TOKEN_KEY = "genesis-operator-token";
 const ui = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -1046,13 +1256,18 @@ const ui = {
   loading: false,
   error: "",
   booted: false,
+  lastUpdated: null,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ESC[char]);
-const fmt = (value) => {
+  const widthClass = (value) => {
+    const number = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    return `w-${number}`;
+  };
+  const fmt = (value) => {
   if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   return Number.isFinite(number) ? new Intl.NumberFormat("en-US").format(Math.round(number)) : String(value);
@@ -1073,7 +1288,66 @@ const setText = (id, value) => {
 const statusClass = (status) => (["ok", "warning", "critical"].includes(status) ? status : "");
 
 function capLabel(server) {
-  return server.max_ai_players === null || server.max_ai_players === undefined ? "unlimited" : fmt(server.max_ai_players);
+  return server.max_ai_players === null || server.max_ai_players === undefined
+    ? "No hard AI cap (unlimited mode)"
+    : fmt(server.max_ai_players) + " hard cap";
+}
+
+function capShort(server) {
+  return server.max_ai_players === null || server.max_ai_players === undefined ? "no cap" : fmt(server.max_ai_players);
+}
+
+function boostLabel(level) {
+  return ["Off", "Low", "Medium", "High", "Very high", "Max"][Math.max(0, Math.min(5, Number(level) || 0))] || "Off";
+}
+
+function serverName(serverId) {
+  if (!serverId) return "";
+  return (ui.data?.servers || []).find((server) => server.id === serverId)?.name || humanize(serverId);
+}
+
+const EVENT_LABELS = {
+  raid: "Raid started",
+  festival: "Festival began",
+  ritual: "Ritual began",
+  story_arc: "New story arc",
+  cinematic: "New story beat",
+  war: "War escalated",
+  truce: "Truce declared",
+  crime: "Crime reported",
+  death: "Citizen died",
+  ai_died: "AI citizen died",
+  ai_killed_human: "AI citizen attacked a real player",
+  player_joined: "AI citizen joined",
+  queue_promoted: "AI citizen joined from the waitlist",
+  player_left: "AI citizen left",
+  base_upgrade_chosen: "Base upgraded",
+  base_expansion_chosen: "Base expanded",
+  quest: "New quest offered",
+  chat: "Citizens chatting",
+  connect: "AI citizen joined",
+  disconnect: "AI citizen left",
+  queue: "AI citizen joined the waitlist",
+  activity: "AI citizen changed activity",
+  server_selected: "AI citizen chose a server",
+  heartbeat: "Server heartbeat",
+  resource_gathered: "Resources gathered",
+  error: "Citizen action failed",
+};
+
+const ERROR_LABELS = {
+  aim: "Aim was off",
+  movement: "Movement failed",
+  building: "Building failed",
+  timing: "Timing was off",
+  decision: "Decision was wrong",
+  navigation: "Navigation failed",
+};
+
+const TELEMETRY_NOISE = new Set(["activity", "connect", "disconnect", "queue", "server_selected", "heartbeat", "resource_gathered"]);
+
+function visibleEvents(events) {
+  return events.filter((event) => !TELEMETRY_NOISE.has(event.kind || event.source_kind));
 }
 
 function totals() {
@@ -1090,18 +1364,26 @@ function totals() {
 
 function eventTitle(event) {
   const payload = event.payload || {};
-  return payload.summary || payload.message || payload.text || humanize(event.kind || event.source_kind || "event");
+  if (payload.summary || payload.message || payload.text) {
+    return payload.summary || payload.message || payload.text;
+  }
+  const kind = event.kind || event.source_kind || "event";
+  const label = EVENT_LABELS[kind] || humanize(kind);
+  const server = serverName(event.server_id);
+  return server ? `${label} on ${server}` : label;
 }
 
 function eventDetail(event) {
   const payload = event.payload || {};
   const pieces = [];
-  if (event.actor) pieces.push(event.actor);
-  if (event.target) pieces.push("→ " + event.target);
-  if (event.zone_id) pieces.push(event.zone_id);
-  if (event.server_id) pieces.push(event.server_id);
-  if (!pieces.length && payload.kind) pieces.push(payload.kind);
-  return pieces.join(" · ") || "public world signal";
+  if (event.kind === "festival" || event.kind === "ritual") pieces.push("More generous moods");
+  if (event.kind === "error" && payload.error) pieces.push(ERROR_LABELS[payload.error] || humanize(payload.error));
+  if (event.actor && !String(event.actor).startsWith("ai:")) pieces.push(humanize(event.actor));
+  if (event.target) pieces.push("Affected " + humanize(event.target));
+  if (event.zone_id) pieces.push(humanize(event.zone_id));
+  if (event.server_id && !eventTitle(event).includes(serverName(event.server_id))) pieces.push(serverName(event.server_id));
+  if (!pieces.length && payload.kind) pieces.push(humanize(payload.kind));
+  return pieces.join(" · ") || "Public world event";
 }
 
 function humanize(value) {
@@ -1118,28 +1400,46 @@ function eventTone(kind) {
 function eventMark(kind) {
   const marks = {
     chat: "CH", player_joined: "IN", queue_promoted: "IN", player_left: "OUT",
-    death: "XX", ai_died: "XX", ai_killed_human: "XX", raid_completed: "R",
-    base_upgrade_chosen: "B", base_expansion_chosen: "B", quest: "Q", story_arc: "S",
-    cinematic: "S", war: "W", truce: "T", ritual: "R", crime: "C",
+    death: "XX", ai_died: "XX", ai_killed_human: "XX", raid: "R", festival: "F",
+    raid_completed: "R", base_upgrade_chosen: "B", base_expansion_chosen: "B", quest: "Q",
+    story_arc: "S", cinematic: "S", war: "W", truce: "T", ritual: "R", crime: "C",
   };
   return marks[kind] || "•";
 }
 
 function activityMarkup(events, compact = false) {
-  if (!events.length) return '<li class="empty-state">No public events in this window.</li>';
-  return events.map((event) => `
+  const shown = visibleEvents(events);
+  if (!shown.length) return '<li class="empty-state">No public-visibility events in this window.</li>';
+  return shown.map((event) => `
     <li class="activity-item">
       <span class="activity-icon ${eventTone(event.kind)}">${esc(eventMark(event.kind))}</span>
       <div><b>${esc(eventTitle(event))}</b><small>${esc(eventDetail(event))}</small></div>
-      <time>T${esc(event.tick ?? "—")}</time>
+      <time>Step ${esc(event.tick ?? "—")}</time>
     </li>`).join("");
+}
+
+function pluginLinked() {
+  return Boolean(ui.data?.adapter);
+}
+
+function renderPublishState() {
+  const button = $("#publish-button");
+  if (!button) return;
+  const linked = pluginLinked();
+  button.disabled = !linked;
+  button.title = linked
+    ? "Send / publish — push the latest state to the game bridge"
+    : "Plugin not linked";
+  button.setAttribute("aria-label", linked ? "Send latest state to the game bridge" : "Plugin not linked");
+  const label = button.querySelector("span");
+  if (label) label.textContent = linked ? "Publish" : "Plugin not linked";
 }
 
 function renderHeader() {
   const connected = Boolean(ui.data);
   const tick = ui.data ? ui.data.tick : null;
   setText("sync-note", ui.loading ? "SYNCING" : connected ? "SYNCED" : "OFFLINE");
-  setText("rail-tick", tick === null || tick === undefined ? "tick —" : "tick " + fmt(tick));
+  setText("rail-tick", tick === null || tick === undefined ? "world step —" : "world step " + fmt(tick));
   $("#sync-note").classList.toggle("live", connected);
   $("#live-dot").classList.toggle("online", connected && !ui.error);
   $("#refresh-button").classList.toggle("spinning", ui.loading);
@@ -1152,32 +1452,63 @@ function renderOverview() {
   const hardware = data?.hardware || {};
   const status = hardware.status || "ok";
   const connected = Boolean(data);
+  const overTarget = connected && sum.target > 0 && sum.online > sum.target;
   const banner = $("#overview-banner");
-  const orb = $("#orb");
-  setText("ov-ai", connected ? fmt(sum.online) : "—");
-  setText("ov-ai-sub", connected ? `${sum.target ? fmt(sum.target) + " target" : "unlimited target"} / ${sum.servers} servers` : "awaiting server rows");
-  setText("ov-humans", connected ? fmt(sum.humans) : "—");
-  setText("ov-humans-sub", connected ? "reported by the bridge" : "across the network");
-  setText("ov-queued", connected ? fmt(sum.queued) : "—");
-  setText("ov-queued-sub", connected ? "waiting for capacity" : "waiting for capacity");
-  setText("ov-events", connected ? fmt(sum.events) : "—");
-  setText("ov-events-sub", connected ? `latest ${Math.min(sum.events, 7)} signals` : "recent public events");
-  setText("ov-world-state", connected ? (status === "ok" ? "STABLE" : status.toUpperCase()) : "STANDBY");
-  setText("ov-status-copy", connected ? (hardware.summary || "Host healthy. Population is inside target.") : "Connect an operator token to open the live feed.");
-  setText("ov-tick", connected ? "tick " + fmt(data.tick) + " · " + sum.servers + " servers" : "tick —");
-  if (orb) {
-    orb.className = "status-orb " + (connected ? "online" : "");
+  const updated = ui.lastUpdated
+    ? ui.lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    : "No data yet";
+  setText("service-status", ui.error ? "Error" : connected ? "Connected" : "Offline");
+  setText("last-update", updated);
+  const statusNode = $("#service-status");
+  if (statusNode) {
+    statusNode.className = ui.error ? "bad" : connected ? "good" : "";
   }
+  const connect = $("#overview-connect");
+  if (connect) connect.hidden = Boolean(ui.token && !ui.error);
+  const overviewToken = $("#overview-token");
+  if (overviewToken && document.activeElement !== overviewToken) overviewToken.value = ui.token;
+
+  setText("ov-ai", connected ? fmt(sum.online) : "—");
+  setText("ov-ai-sub", connected ? `Across ${sum.servers} server${sum.servers === 1 ? "" : "s"}` : "Across all servers");
+  setText("ov-humans", connected ? fmt(sum.humans) : "—");
+  setText("ov-humans-sub", "Reported by the game");
+  setText("ov-queued", connected ? fmt(sum.queued) : "—");
+  setText("ov-queued-sub", "When the server is full");
+  const queuedCard = $("#metric-queued");
+  if (queuedCard) queuedCard.classList.toggle("attention", connected && sum.queued > 0);
+  setText("ov-target", connected ? fmt(sum.target) : "—");
+  setText("ov-target-sub", "What AI presence is aiming for");
+  setText("ov-simulation", connected ? fmt(data.tick) : "—");
+  setText("ov-simulation-sub", "How many times the world has advanced");
+  const throttle = $("#ov-throttle");
+  if (throttle) {
+    throttle.textContent = !connected ? "Pause auto growth" : (data.soft_throttle ? "Resume auto growth" : "Pause auto growth");
+    throttle.disabled = !connected;
+  }
+  const advance = $("#ov-advance");
+  if (advance) advance.disabled = !connected;
+
   if (!banner) return;
   if (ui.error) {
     banner.className = "banner critical";
     banner.textContent = ui.error;
-  } else if (!connected) {
+  } else if (!ui.token) {
     banner.className = "banner";
-    banner.textContent = "No live data yet. Open setup and connect an operator token.";
+    banner.textContent = "Paste your operator access key above to load live AI citizens and servers.";
+  } else if (!connected) {
+    banner.className = "banner warning";
+    banner.textContent = "Key saved. Waiting for the first successful state read.";
+  } else if (!pluginLinked()) {
+    banner.className = "banner warning";
+    banner.textContent = "Plugin not linked. Install the GENESIS plugin and paste your server key.";
+  } else if (status === "ok" && overTarget) {
+    banner.className = "banner critical";
+    banner.textContent = `AI population is above target (${fmt(sum.online)} vs ${fmt(sum.target)}). Review Performance before raising AI presence.`;
   } else {
     banner.className = "banner " + statusClass(status);
-    banner.textContent = `${status.toUpperCase()} — ${hardware.summary || "Host healthy"}`;
+    banner.textContent = status === "ok"
+      ? "Connected. AI population is reporting normally."
+      : `${status === "critical" ? "Overloaded" : "Busy"} — ${hardware.summary || "check Performance before raising AI presence"}`;
   }
 
   const chart = $("#population-chart");
@@ -1192,37 +1523,54 @@ function renderOverview() {
       chart.innerHTML = serverRows.map((server) => {
         const ai = Math.max(0, Number(server.online_ai || 0) / max * 100);
         const humans = Math.max(0, Number(server.human_online_count || 0) / max * 100);
-        const queued = Math.max(0, Number(server.queued_ai || 0) / max * 100);
+        const waiting = Math.max(0, Number(server.queued_ai || 0) / max * 100);
         return `<div class="pop-row">
-          <div class="pop-name"><b>${esc(server.name)}</b><span>${esc(server.region)} / boost ${esc(server.boost_level)}</span></div>
-          <div class="pop-track" title="${esc(server.online_ai)} AI, ${esc(server.human_online_count)} humans, ${esc(server.queued_ai)} queued">
-            <span class="pop-ai" style="width:${ai}%"></span><span class="pop-human" style="width:${humans}%"></span><span class="pop-queued" style="width:${queued}%"></span>
+          <div class="pop-name"><b>${esc(server.name)}</b><span>${esc(server.region)} / ${esc(boostLabel(server.boost_level))} presence</span></div>
+          <div class="pop-track" title="${esc(server.online_ai)} AI, ${esc(server.human_online_count)} real players, ${esc(server.queued_ai)} waiting">
+            <span class="pop-ai ${widthClass(ai)}"></span><span class="pop-human ${widthClass(humans)}"></span><span class="pop-queued ${widthClass(waiting)}"></span>
           </div>
-          <div class="pop-value">${fmt(server.online_ai)}<span>of ${capLabel(server)}</span></div>
+          <div class="pop-value">${fmt(server.online_ai)}<span>${server.max_ai_players === null || server.max_ai_players === undefined ? "AI" : "of " + fmt(server.max_ai_players) + " AI"}</span></div>
         </div>`;
       }).join("");
     }
   }
   setText("population-note", connected
-    ? `${fmt(sum.online)} AI online · ${fmt(sum.humans)} humans · ${fmt(sum.queued)} queued`
-    : "AI, humans, and queued identities by server.");
+    ? `${fmt(sum.online)} AI in game · ${fmt(sum.humans)} real players · ${fmt(sum.queued)} AI waiting`
+    : "AI citizens, real players, and AI waiting by server.");
 
-  const events = (data?.recent_events || []).slice(-7).reverse();
+  const events = visibleEvents(data?.recent_events || []).slice(-7).reverse();
   const activity = $("#activity-list");
   if (activity) activity.innerHTML = activityMarkup(events);
+
+  const learning = data?.learning || {};
+  const username = learning.username || {};
+  const playstyle = learning.playstyle || {};
+  const build = learning.build || {};
+  const best = (build.best_sequence || []).join(" → ") || "No base build yet";
+  const learningList = $("#learning-home");
+  if (learningList) {
+    learningList.innerHTML = data
+      ? [
+          ["Username style samples", fmt(username.observed)],
+          ["Combat encounters recorded", fmt(playstyle.observations)],
+          ["Base builds observed", fmt(build.observations)],
+          ["Best base build so far", best],
+        ].map(([label, value]) => `<li><span>${esc(label)}</span><b class="${label === "Best base build so far" ? "long" : ""}">${esc(value)}</b></li>`).join("")
+      : '<li><span>No live samples yet.</span><b>—</b></li>';
+  }
 
   const strip = $("#overview-servers");
   if (strip) {
     if (!serverRows.length) {
-      strip.innerHTML = '<div class="empty-state">Connect to see server health.</div>';
+      strip.innerHTML = '<div class="empty-state">Connect to see servers.</div>';
     } else {
       strip.innerHTML = serverRows.slice(0, 3).map((server) => {
         const load = Math.min(100, Math.max(0, Number(server.online_ai || 0) / Math.max(Number(server.target_ai_players || 1), 1) * 100));
         return `<article class="server-mini" data-go="servers" role="button" tabindex="0">
           <header><b>${esc(server.name)}</b><span>${esc(server.region)}</span></header>
-          <div class="mini-pop">${fmt(server.online_ai)} <small>AI / ${capLabel(server)}</small></div>
-          <div class="mini-track"><i style="width:${load}%"></i></div>
-          <div class="mini-meta"><span>${fmt(server.human_online_count)} humans</span><span>${fmt(server.queued_ai)} queued</span><span>boost ${esc(server.boost_level)}</span></div>
+          <div class="mini-pop">${fmt(server.online_ai)} <small>AI / ${esc(capShort(server))}</small></div>
+          <div class="mini-track"><i class="${widthClass(load)}"></i></div>
+          <div class="mini-meta"><span>${fmt(server.human_online_count)} real players</span><span>${fmt(server.queued_ai)} waiting</span><span>${esc(boostLabel(server.boost_level))} presence</span></div>
         </article>`;
       }).join("");
     }
@@ -1239,26 +1587,29 @@ function renderSetup() {
       message.textContent = ui.error;
     } else if (!ui.token) {
       message.className = "banner";
-      message.textContent = "No operator token yet. Paste the token printed by the service.";
+      message.textContent = "No operator access key yet. Paste the key printed when the service starts.";
     } else if (ui.data) {
       message.className = "banner ok";
-      message.textContent = `Connected. Streaming tick ${fmt(ui.data.tick)} from the Genesis service.`;
+      message.textContent = `Connected. World step ${fmt(ui.data.tick)} is live.`;
     } else {
       message.className = "banner warning";
-      message.textContent = "Token saved. Waiting for the first successful state read.";
+      message.textContent = "Key saved. Waiting for the first successful state read.";
     }
   }
   const adapter = ui.data?.adapter;
   const kobacore = ui.data?.kobacore;
-  setText("token-state", ui.token ? "SET" : "MISSING");
-  setText("service-state", ui.data ? "ONLINE" : ui.error ? "ERROR" : "—");
+  setText("token-state", ui.token ? "SET" : "NOT SET");
+  setText("service-state", ui.data ? "Connected" : ui.error ? "Error" : "—");
   setText("tick-state", ui.data ? fmt(ui.data.tick) : "—");
-  setText("adapter-state", adapter ? `${fmt(adapter.servers)} servers / ${fmt(adapter.players)} players` : "—");
+  setText("adapter-state", adapter ? `${fmt(adapter.servers)} servers / ${fmt(adapter.players)} AI citizens` : "—");
   setText("telemetry-state", kobacore ? "PUBLISHED" : ui.data?.kobacore_error ? "ERROR" : "—");
-  setText("tag-state", ui.data ? (ui.data.show_ai_tag ? "VISIBLE" : "MASKED") : "—");
-  setText("throttle-state", ui.data ? (ui.data.soft_throttle ? "ON" : "OFF") : "—");
+  setText("tag-state", ui.data ? (ui.data.show_ai_tag ? "VISIBLE" : "HIDDEN") : "—");
+  setText("throttle-state", ui.data ? (ui.data.soft_throttle ? "PAUSED" : "ON") : "—");
   const throttle = $("#setup-throttle");
-  if (throttle) throttle.textContent = "Soft throttle: " + (ui.data ? (ui.data.soft_throttle ? "ON" : "OFF") : "—");
+  if (throttle) {
+    throttle.textContent = ui.data?.soft_throttle ? "Resume auto growth" : "Pause auto growth";
+    throttle.disabled = !ui.data;
+  }
   const endpoint = $("#bridge-endpoint");
   if (endpoint) endpoint.textContent = location.origin + "/v1/adapter/publish";
 }
@@ -1268,42 +1619,53 @@ function renderServers() {
   if (!list) return;
   const servers = ui.data?.servers || [];
   if (!servers.length) {
-    list.innerHTML = '<div class="empty-state">Connect to see servers.</div>';
+    list.innerHTML = '<div class="empty-state">No servers loaded. Enter your operator access key on Overview and refresh.</div>';
     return;
   }
   list.innerHTML = servers.map((server) => {
     const online = Number(server.online_ai || 0);
-    const target = Math.max(Number(server.target_ai_players || 1), 1);
-    const load = Math.min(100, online / target * 100);
+    const humans = Number(server.human_online_count || 0);
+    const waiting = Number(server.queued_ai || 0);
+    const total = online + humans + waiting;
+    const target = Math.max(Number(server.target_ai_players || 0), 0);
     const active = server.active_roster || [];
     const queued = server.queued_roster || [];
-    const options = [0, 1, 2, 3, 4, 5].map((level) => `<option value="${level}"${Number(server.boost_level) === level ? " selected" : ""}>Level ${level}</option>`).join("");
+    const level = Number(server.boost_level || 0);
+    const options = [0, 1, 2, 3, 4, 5].map((value) => `<option value="${value}"${level === value ? " selected" : ""}>${esc(boostLabel(value))}</option>`).join("");
+    const aiWidth = total ? online / total * 100 : 0;
+    const humanWidth = total ? humans / total * 100 : 0;
+    const waitingWidth = total ? waiting / total * 100 : 0;
     return `<article class="panel server-card" data-server-card="${esc(server.id)}">
-      <header><div><h3>${esc(server.name)}</h3><p class="server-sub">${esc(server.region)} / ${esc(server.id)}</p></div><span class="boost-badge">Boost ${esc(server.boost_level)}</span></header>
-      <div class="server-stat-grid">
-        <div class="server-stat"><span>AI online</span><b>${fmt(server.online_ai)}</b></div>
-        <div class="server-stat"><span>Target</span><b>${fmt(server.target_ai_players)}</b></div>
-        <div class="server-stat"><span>Humans</span><b>${fmt(server.human_online_count)}</b></div>
-        <div class="server-stat"><span>Queued</span><b>${fmt(server.queued_ai)}</b></div>
+      <header><div><h3>${esc(server.name)}</h3><p class="server-sub">${esc(server.region)}</p></div><span class="boost-badge">AI presence: ${esc(boostLabel(level))}</span></header>
+      <div class="server-fullness">
+        <div class="fullness-top"><b>${fmt(total)} <small class="inline-note">in world + waiting</small></b><span>${fmt(online)} AI · ${fmt(humans)} real · ${fmt(waiting)} waiting</span></div>
+        <div class="fullness-track"><i class="fullness-ai ${widthClass(aiWidth)}"></i><i class="fullness-human ${widthClass(humanWidth)}"></i><i class="fullness-waiting ${widthClass(waitingWidth)}"></i></div>
+        <div class="fullness-key"><span><i class="fullness-ai"></i>AI in game</span><span><i class="fullness-human"></i>real players</span><span><i class="fullness-waiting"></i>AI waiting</span></div>
       </div>
-      <div class="server-bar"><i style="width:${load}%"></i></div>
-      <div class="server-roster">${active.slice(0, 8).map((player) => `<span class="roster-chip">${esc(player.display_name || player.ai_player_id)}</span>`).join("")}${active.length > 8 ? `<span class="roster-chip more">+${active.length - 8} online</span>` : ""}${!active.length ? '<span class="roster-chip more">no active roster</span>' : ""}${queued.length ? `<span class="roster-chip more">${queued.length} queued</span>` : ""}</div>
+      <div class="presence-panel">
+        <div class="presence-grid">
+          <div class="field"><label for="boost-${esc(server.id)}">AI presence</label><select id="boost-${esc(server.id)}" data-boost-select="${esc(server.id)}">${options}</select></div>
+          <div class="presence-target"><span>GENESIS is aiming for</span><b>~${fmt(target)} AI citizens</b><small>${esc(capLabel(server))} · ${fmt(waiting)} waiting in line</small></div>
+        </div>
+        <p class="presence-warning" data-boost-warning="${esc(server.id)}"${level < 3 ? " hidden" : ""}>Higher AI presence uses more CPU and can lower FPS. Check Performance first.</p>
+      </div>
+      <div class="server-roster"><b class="roster-label w-100">Who is on it</b>${active.slice(0, 8).map((player) => `<span class="roster-chip">${esc(player.display_name || player.ai_player_id)}</span>`).join("")}${active.length > 8 ? `<span class="roster-chip more">+${active.length - 8} online</span>` : ""}${!active.length ? '<span class="roster-chip more">No AI citizens online right now</span>' : ""}${queued.length ? `<span class="roster-chip more">${queued.length} waiting to join</span>` : ""}</div>
       <div class="server-controls">
-        <div class="field"><label for="boost-${esc(server.id)}">Boost level</label><select id="boost-${esc(server.id)}" data-boost-select="${esc(server.id)}">${options}</select></div>
-        <button class="primary-button" data-apply-boost="${esc(server.id)}" type="button">Apply</button>
-        <button class="secondary-button" data-roster-server="${esc(server.id)}" type="button">Open roster</button>
-        <button class="secondary-button" data-go="health" type="button">Health</button>
+        <button class="primary-button" data-apply-boost="${esc(server.id)}" type="button">Update AI target</button>
+        <button class="secondary-button" data-roster-server="${esc(server.id)}" type="button">View AI citizens</button>
+        <button class="secondary-button" data-go="health" type="button">Check performance</button>
       </div>
     </article>`;
   }).join("");
 }
 
-function meter(name, value, max, suffix, severity) {
+function meter(name, value, max, suffix, severity, help) {
   const safe = value === null || value === undefined ? null : Number(value);
   const width = safe === null || !Number.isFinite(safe) ? 0 : Math.max(0, Math.min(100, safe / max * 100));
   return `<div class="meter">
     <div class="meter-head"><b>${esc(name)}</b><span>${safe === null || !Number.isFinite(safe) ? "n/a" : one(safe) + suffix}</span></div>
-    <div class="meter-track"><div class="meter-fill ${severity || ""}" style="width:${width}%"></div></div>
+    <div class="meter-track"><div class="meter-fill ${severity || ""} ${widthClass(width)}"></div></div>
+    <small class="meter-help">${esc(help)}</small>
   </div>`;
 }
 
@@ -1311,17 +1673,22 @@ function renderHealth() {
   const hardware = ui.data?.hardware;
   const status = hardware?.status || "ok";
   const banner = $("#health-banner");
+  const lead = !hardware
+    ? "Connect to GENESIS to check whether it is safe to add more AI."
+    : status === "critical"
+      ? "Overloaded — do not raise AI presence"
+      : status === "warning"
+        ? "Busy — be careful"
+        : "Healthy — safe to raise AI presence";
   if (banner) {
-    banner.className = "banner " + statusClass(status);
-    banner.textContent = hardware
-      ? `${status.toUpperCase()} — ${hardware.summary || "Host healthy"}`
-      : "Host telemetry is unavailable until the service is connected.";
+    banner.className = "banner health-lead " + statusClass(status);
+    banner.textContent = hardware ? `${lead} · ${hardware.summary || "Host healthy"}` : lead;
   }
   setText("health-summary", hardware?.summary || "No sample yet.");
-  setText("health-status", hardware ? status.toUpperCase() : "OFFLINE");
+  setText("health-status", hardware ? (status === "ok" ? "HEALTHY" : status === "warning" ? "BUSY" : "OVERLOADED") : "OFFLINE");
   setText("health-meta", hardware?.available_gb !== undefined && hardware?.available_gb !== null
-    ? `${one(hardware.available_gb)} GB available of ${one(hardware.total_gb)} GB`
-    : "CPU and RAM thresholds are evaluated without blocking the simulation.");
+    ? `${one(hardware.available_gb)} GB available of ${one(hardware.total_gb)} GB on the host`
+    : "CPU and memory describe the host machine. Server FPS comes from game heartbeats.");
   const meters = $("#health-meters");
   if (meters) {
     if (!hardware) {
@@ -1329,9 +1696,9 @@ function renderHealth() {
     } else {
       const fpsSeverity = hardware.fps === null || hardware.fps === undefined ? "" : hardware.fps < 15 ? "critical" : hardware.fps < 30 ? "warning" : "";
       meters.innerHTML = [
-        meter("CPU", hardware.cpu_percent, 100, "%", hardware.cpu_percent > 90 ? "critical" : hardware.cpu_percent > 75 ? "warning" : ""),
-        meter("RAM", hardware.ram_percent, 100, "%", hardware.ram_percent > 90 ? "critical" : hardware.ram_percent > 80 ? "warning" : ""),
-        meter("Server FPS", hardware.fps, 60, "", fpsSeverity),
+        meter("CPU", hardware.cpu_percent, 100, "%", hardware.cpu_percent > 90 ? "critical" : hardware.cpu_percent > 75 ? "warning" : "", "Host machine load"),
+        meter("Memory", hardware.ram_percent, 100, "%", hardware.ram_percent > 90 ? "critical" : hardware.ram_percent > 80 ? "warning" : "", "Host machine memory"),
+        meter("Server FPS", hardware.fps, 60, "", fpsSeverity, "Game smoothness from heartbeats"),
       ].join("");
     }
   }
@@ -1352,11 +1719,11 @@ function renderStats() {
   const stats = $("#stats-grid");
   if (stats) {
     stats.innerHTML = [
-      ["Citizens", summary.players], ["AI online", summary.online], ["Clans", summary.clans],
+      ["AI citizens", summary.players], ["AI in game now", summary.online], ["Clans", summary.clans],
       ["Friendships", summary.friendships], ["Open quests", summary.quests], ["Story arcs", summary.story_arcs],
     ].map(([label, value]) => statTile(label, value)).join("");
   }
-  setText("stats-updated", ui.data ? `Last engine snapshot at tick ${fmt(ui.data.tick)}.` : "Awaiting a tick.");
+  setText("stats-updated", ui.data ? `Last engine snapshot at world step ${fmt(ui.data.tick)}.` : "Awaiting a world step.");
   const societyGrid = $("#society-grid");
   if (societyGrid) {
     societyGrid.innerHTML = [
@@ -1373,7 +1740,7 @@ function renderStats() {
   const learningCopy = $("#learning-copy");
   if (learningCopy) {
     learningCopy.innerHTML = ui.data
-      ? `Usernames observed <b>${fmt(username.observed)}</b> · encounters <b>${fmt(playstyle.observations)}</b> · base raids <b>${fmt(build.observations)}</b><br>Best base sequence: <b>${esc(best)}</b>`
+      ? `Username style samples <b>${fmt(username.observed)}</b> · combat encounters <b>${fmt(playstyle.observations)}</b> · base builds <b>${fmt(build.observations)}</b><br>Best base build so far: <b>${esc(best)}</b>`
       : "No learning samples yet.";
   }
   const ledger = $("#action-ledger");
@@ -1388,7 +1755,7 @@ function renderStats() {
       `dead letters <b>${fmt(actions.dead_letters)}</b>`,
     ].map((item) => `<span>${item}</span>`).join("");
   }
-  const events = ui.data?.recent_events || [];
+  const events = visibleEvents(ui.data?.recent_events || []);
   const mix = $("#event-mix");
   if (mix) {
     if (!events.length) {
@@ -1398,7 +1765,7 @@ function renderStats() {
       events.forEach((event) => counts.set(event.kind, (counts.get(event.kind) || 0) + 1));
       const top = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
       const max = Math.max(...top.map(([, count]) => count), 1);
-      mix.innerHTML = top.map(([kind, count]) => `<div class="mix-row"><span>${esc(kind)}</span><div class="mix-track"><i style="width:${count / max * 100}%"></i></div><b>${count}</b></div>`).join("");
+      mix.innerHTML = top.map(([kind, count]) => `<div class="mix-row"><span>${esc(EVENT_LABELS[kind] || humanize(kind))}</span><div class="mix-track"><i class="${widthClass(count / max * 100)}"></i></div><b>${count}</b></div>`).join("");
     }
   }
   const activity = $("#stats-activity");
@@ -1429,7 +1796,8 @@ function renderNpcFilters() {
   if (!select) return;
   const current = ui.serverFilter;
   select.innerHTML = '<option value="all">All servers</option>' + (ui.data?.servers || []).map((server) => `<option value="${esc(server.id)}">${esc(server.name)}</option>`).join("");
-  select.value = Array.from(select.options).some((option) => option.value === current) ? current : "all";
+  if (!Array.from(select.options).some((option) => option.value === current)) ui.serverFilter = "all";
+  select.value = ui.serverFilter;
 }
 
 function renderNpcs() {
@@ -1444,20 +1812,26 @@ function renderNpcs() {
       .filter(Boolean).join(" ").toLowerCase().includes(query);
   });
   setText("npc-count", ui.data
-    ? `${filtered.length} citizen${filtered.length === 1 ? "" : "s"} · showing ${Math.min(ui.rosterLimit, filtered.length)} of ${filtered.length}`
-    : "No citizens loaded.");
+    ? `${filtered.length} AI citizen${filtered.length === 1 ? "" : "s"} · showing ${Math.min(ui.rosterLimit, filtered.length)} of ${filtered.length}`
+    : "No AI citizens loaded.");
   const list = $("#npc-list");
   if (list) {
     if (!filtered.length) {
-      list.innerHTML = `<div class="empty-state">${ui.data ? "No citizens match this filter." : "Connect to see the declared-AI roster."}</div>`;
+      list.innerHTML = `<div class="empty-state">${ui.data ? "No AI citizens match this filter. Try a different name, clan, faction, or mood." : "No AI citizens loaded. Enter your operator access key on Overview and refresh."}</div>`;
     } else {
-      list.innerHTML = filtered.slice(0, ui.rosterLimit).map(({ player, status, server }) => {
+      list.innerHTML = `<div class="citizen-head"><span>Name</span><span>Server</span><span>Clan / family</span><span>Faction</span><span>Mood</span><span>Status</span></div>` + filtered.slice(0, ui.rosterLimit).map(({ player, status, server }) => {
         const tone = (player.ai_player_id || "").length % 4;
-        const meta = [player.faction, player.clan, player.family_name, player.mood].filter(Boolean).join(" · ");
-        return `<article class="npc-row">
-          <span class="avatar tone-${tone}">${esc(initials(player.display_name))}</span>
-          <div class="npc-name"><b>${esc(player.display_name || player.ai_player_id)}<span class="ai-pill">AI</span></b><small>${esc(meta || player.activity || "citizen")}</small></div>
-          <div class="npc-side"><span class="status-pill ${status === "online" ? "online" : ""}">${esc(status)}</span><small>${esc(server)}${player.base_tier ? " · " + esc(player.base_tier) : ""}</small></div>
+        const mood = String(player.mood || "calm").toLowerCase();
+        const moodClass = mood.replace(/[^a-z0-9_-]/g, "");
+        const clan = [player.clan, player.family_name].filter(Boolean).join(" / ") || "—";
+        const statusLabel = status === "online" ? "Online" : "Waiting";
+        return `<article class="citizen-row">
+          <div class="citizen-name"><span class="avatar tone-${tone}">${esc(initials(player.display_name))}</span><span><b>${esc(player.display_name || player.ai_player_id)}<span class="ai-pill">AI</span></b><small>${esc(player.ai_player_id)}</small></span></div>
+          <div class="citizen-cell"><strong>${esc(server)}</strong></div>
+          <div class="citizen-cell">${esc(clan)}</div>
+          <div class="citizen-cell">${esc(player.faction || "—")}</div>
+          <div class="citizen-cell"><span class="mood-pill mood-${esc(moodClass)}" title="Intensity ${esc(one(player.mood_intensity))}">${esc(humanize(player.mood || "calm"))}</span></div>
+          <div class="citizen-cell"><span class="status-pill ${status === "online" ? "online" : ""}">${esc(statusLabel)}</span></div>
         </article>`;
       }).join("");
     }
@@ -1474,6 +1848,7 @@ function render() {
   renderHealth();
   renderStats();
   renderNpcs();
+  renderPublishState();
   syncNav();
 }
 
@@ -1508,22 +1883,59 @@ function closeMenu() {
   if (button) button.setAttribute("aria-expanded", "false");
 }
 
+function renderEventServers() {
+  const select = $("#event-server");
+  if (!select) return;
+  const servers = ui.data?.servers || [];
+  select.innerHTML = servers.length
+    ? servers.map((server) => `<option value="${esc(server.id)}">${esc(server.name)}</option>`).join("")
+    : '<option value="">No servers loaded</option>';
+  const submit = $("#event-submit");
+  if (submit) submit.disabled = !servers.length;
+}
+
+let sheetReturnFocus = null;
+
 function openSheet() {
-  if (!ui.token) {
-    showView("setup");
-    toast("Connect an operator token first.", "bad");
+  if (!ui.token || !ui.data) {
+    showView("overview");
+    toast("Load live data before adding a world event.", "bad");
     return;
   }
-  const sheet = $("#quick-sheet");
-  if (!sheet) return;
-  sheet.hidden = false;
-  const throttle = $("#sheet-throttle-state");
-  if (throttle) throttle.textContent = ui.data ? (ui.data.soft_throttle ? "ON" : "OFF") : "—";
+  sheetReturnFocus = document.activeElement;
+  renderEventServers();
+  const sheet = $("#event-sheet");
+  if (sheet) sheet.hidden = false;
+  $("#event-kind")?.focus();
 }
 
 function closeSheet() {
-  const sheet = $("#quick-sheet");
+  const sheet = $("#event-sheet");
+  const wasOpen = Boolean(sheet && !sheet.hidden);
   if (sheet) sheet.hidden = true;
+  if (wasOpen && sheetReturnFocus && sheetReturnFocus.focus) sheetReturnFocus.focus();
+  sheetReturnFocus = null;
+}
+
+function trapSheetFocus(event) {
+  const sheet = $("#event-sheet");
+  if (!sheet || sheet.hidden || event.key !== "Tab") return false;
+  const focusable = $$("button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])", sheet)
+    .filter((node) => !node.disabled && node.offsetParent !== null);
+  if (!focusable.length) return false;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+    return true;
+  }
+  if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+    return true;
+  }
+  return false;
 }
 
 let toastTimer = 0;
@@ -1547,7 +1959,7 @@ async function readError(response) {
 }
 
 async function api(path, options = {}) {
-  if (!ui.token) throw new Error("Operator token required. Open setup first.");
+  if (!ui.token) throw new Error("Operator access key required. Open Overview or Settings to connect.");
   const headers = Object.assign({}, options.headers || {}, { Authorization: "Bearer " + ui.token });
   const response = await fetch(path, Object.assign({}, options, { headers, cache: "no-store" }));
   if (!response.ok) throw new Error(await readError(response));
@@ -1559,7 +1971,6 @@ async function load({ quiet = false } = {}) {
     ui.data = null;
     ui.error = "";
     render();
-    if (ui.view !== "setup") showView("setup");
     return false;
   }
   ui.loading = true;
@@ -1567,6 +1978,7 @@ async function load({ quiet = false } = {}) {
   try {
     ui.data = await api("/v1/state");
     ui.error = "";
+    ui.lastUpdated = new Date();
     render();
     return true;
   } catch (error) {
@@ -1591,7 +2003,7 @@ async function applyBoost(serverId, button) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ server_id: serverId, boost_level: Number(select.value) }),
     });
-    toast(result.warning || `${result.server.name} is now boost ${result.server.boost_level}.`, result.warning ? "bad" : "");
+    toast(result.warning || `${result.server.name}: AI presence set to ${boostLabel(result.server.boost_level)}.`, result.warning ? "bad" : "");
     await load({ quiet: true });
   } catch (error) {
     toast(String(error.message || error), "bad");
@@ -1608,9 +2020,8 @@ async function toggleThrottle() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),
     });
-    toast(`Soft throttle ${result.soft_throttle ? "enabled" : "disabled"}.`);
+    toast(result.soft_throttle ? "Auto growth paused. Existing AI stay online." : "Auto growth resumed.");
     await load({ quiet: true });
-    closeSheet();
   } catch (error) {
     toast(String(error.message || error), "bad");
   }
@@ -1620,13 +2031,103 @@ async function runTick(button) {
   if (button) button.disabled = true;
   try {
     const result = await api("/v1/tick", { method: "POST" });
-    toast(`World advanced to tick ${result.report.tick}.`);
+    toast(`World advanced to step ${result.report.tick}.`);
     await load({ quiet: true });
-    closeSheet();
   } catch (error) {
     toast(String(error.message || error), "bad");
   } finally {
     if (button) button.disabled = false;
+  }
+}
+
+async function publishNow(button) {
+  if (!ui.token) {
+    showView("overview");
+    toast("Paste your operator access key first.", "bad");
+    return;
+  }
+  if (!pluginLinked()) {
+    showView("overview");
+    toast("Plugin not linked. Install the GENESIS plugin and paste your server key.", "bad");
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    const result = await api("/v1/publish", { method: "POST" });
+    toast(`Published ${fmt(result.players)} AI citizens across ${fmt(result.servers)} servers to the game bridge.`);
+    await load({ quiet: true });
+  } catch (error) {
+    toast(String(error.message || error), "bad");
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function injectEvent(form) {
+  if (!ui.token) {
+    showView("overview");
+    toast("Paste your operator access key first.", "bad");
+    return;
+  }
+  const kind = $("#event-kind")?.value || "raid";
+  const serverId = $("#event-server")?.value || "";
+  const note = $("#event-note")?.value.trim() || "";
+  if (!serverId) {
+    toast("No server is available for this event.", "bad");
+    return;
+  }
+  const labels = { raid: "Raid", festival: "Festival", ritual: "Ritual", story_arc: "Story beat" };
+  const label = labels[kind] || humanize(kind);
+  const server = serverName(serverId) || "the selected server";
+  const submit = $("#event-submit");
+  if (submit) submit.disabled = true;
+  try {
+    await api("/v1/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind,
+        actor: "operator",
+        server_id: serverId,
+        visibility: "public",
+        payload: { summary: note || `${label} on ${server}`, source: "operator" },
+      }),
+    });
+    const result = await api("/v1/tick", { method: "POST" });
+    toast(`${label} started on ${server}. World advanced to step ${result.report.tick}.`);
+    form.reset();
+    closeSheet();
+    await load({ quiet: true });
+  } catch (error) {
+    toast(String(error.message || error), "bad");
+  } finally {
+    if (submit) submit.disabled = false;
+  }
+}
+
+async function testConnection(button) {
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch("/health", { cache: "no-store" });
+    if (!response.ok) throw new Error(await readError(response));
+    const data = await response.json();
+    setText("connection-result", `Reachable: ${data.service || "GENESIS"} · world step ${fmt(data.tick)} · ${fmt(data.servers)} servers`);
+    toast("Service reachable.");
+  } catch (error) {
+    setText("connection-result", "Connection failed. Confirm the GENESIS service is running.");
+    toast(String(error.message || error), "bad");
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function connectWithToken(value) {
+  ui.token = String(value || "").trim();
+  if (ui.token) sessionStorage.setItem(TOKEN_KEY, ui.token); else sessionStorage.removeItem(TOKEN_KEY);
+  const ok = await load();
+  if (ok) {
+    showView("overview");
+    toast("Operator connected.");
   }
 }
 
@@ -1671,41 +2172,49 @@ function bind() {
     if (!menu) return;
     if (menu.hidden) openMenu(); else closeMenu();
   });
-  $("#quick-button")?.addEventListener("click", openSheet);
+  $("#event-button")?.addEventListener("click", openSheet);
+  $("#publish-button")?.addEventListener("click", (event) => publishNow(event.currentTarget));
   $("#refresh-button")?.addEventListener("click", () => load());
+  $("#ov-refresh")?.addEventListener("click", () => load());
+  $("#ov-advance")?.addEventListener("click", (event) => runTick(event.currentTarget));
+  $("#ov-throttle")?.addEventListener("click", toggleThrottle);
   $("#setup-refresh")?.addEventListener("click", () => load());
   $("#servers-refresh")?.addEventListener("click", () => load());
   $("#health-refresh")?.addEventListener("click", () => load());
   $("#stats-refresh")?.addEventListener("click", () => load());
   $("#npc-refresh")?.addEventListener("click", () => load());
   $("#setup-throttle")?.addEventListener("click", toggleThrottle);
+  $("#test-connection")?.addEventListener("click", (event) => testConnection(event.currentTarget));
 
-  $("#quick-sheet")?.addEventListener("click", (event) => {
-    const action = event.target.closest("[data-action]");
-    if (!action) return;
-    if (action.dataset.action === "tick") runTick(action);
-    else if (action.dataset.action === "throttle") toggleThrottle();
-    else if (action.dataset.action === "refresh") { closeSheet(); load(); }
+  $("#event-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    injectEvent(event.currentTarget);
   });
 
-  $("#token-form")?.addEventListener("submit", async (event) => {
+  $("#token-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    ui.token = $("#token")?.value.trim() || "";
-    if (ui.token) sessionStorage.setItem(TOKEN_KEY, ui.token); else sessionStorage.removeItem(TOKEN_KEY);
-    const ok = await load();
-    if (ok) {
-      showView("overview");
-      toast("Operator connected.");
-    }
+    connectWithToken($("#token")?.value || "");
+  });
+  $("#overview-token-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    connectWithToken($("#overview-token")?.value || "");
   });
   $("#disconnect-button")?.addEventListener("click", () => {
     ui.token = "";
     ui.data = null;
     ui.error = "";
+    ui.lastUpdated = null;
     sessionStorage.removeItem(TOKEN_KEY);
     render();
-    showView("setup");
-    toast("Operator token cleared.");
+    showView("overview");
+    toast("Operator session cleared.");
+  });
+
+  document.addEventListener("change", (event) => {
+    const select = event.target.closest("[data-boost-select]");
+    if (!select) return;
+    const warning = document.querySelector(`[data-boost-warning="${CSS.escape(select.dataset.boostSelect)}"]`);
+    if (warning) warning.hidden = Number(select.value) < 3;
   });
 
   $("#npc-search")?.addEventListener("input", (event) => {
@@ -1724,11 +2233,13 @@ function bind() {
   });
 
   document.addEventListener("keydown", (event) => {
+    if (trapSheetFocus(event)) return;
     if (event.key === "Escape") {
       closeMenu();
       closeSheet();
     }
-    if (event.key === "Enter" && event.target.matches(".server-mini")) {
+    if ((event.key === "Enter" || event.key === " ") && event.target.matches(".server-mini")) {
+      event.preventDefault();
       showView("servers");
     }
   });
@@ -1737,7 +2248,7 @@ function bind() {
     showView("overview");
     load();
   } else {
-    showView("setup");
+    showView("overview");
     render();
   }
   setInterval(() => {
@@ -1748,4 +2259,4 @@ function bind() {
 bind();
 </script>
 </body>
-</html>"""
+</html>""".replace("__WIDTH_CLASSES__", _WIDTH_CLASSES).replace("__CSP_NONCE__", nonce)

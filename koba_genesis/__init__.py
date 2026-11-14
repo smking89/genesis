@@ -1,4 +1,4 @@
-"""KOBA GENESIS — synthetic player network and Genesis world simulation.
+"""GENESIS — synthetic player network and Genesis world simulation.
 
 The package is the deterministic simulation core.  Platform presence, game-server
 entities and LLM dialogue are adapters; GENESIS owns identities, schedules,

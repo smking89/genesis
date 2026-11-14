@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import json
+import re
+import stat
 import threading
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.request import Request, urlopen
 
 import pytest
 
-from koba_genesis.__main__ import run_demo
+from koba_genesis.__main__ import run_demo, run_serve
 from koba_genesis.adapter import (
     HttpServerAdapter,
     LocalServerAdapter,
@@ -31,10 +34,22 @@ from koba_genesis.models import (
 )
 from koba_genesis.network import NetworkBrain
 from koba_genesis.panel import render_panel
-from koba_genesis.service import GenesisService, make_server
+from koba_genesis.service import (
+    GenesisService,
+    ServiceError,
+    is_loopback_host,
+    make_server,
+    write_operator_token,
+)
 from koba_genesis.social import SocialGraph
 from koba_genesis.society import SocietyEngine
-from koba_genesis.telemetry import KobaCoreTelemetrySink, build_batch
+from koba_genesis.telemetry import (
+    KobaCoreTelemetrySink,
+    build_batch,
+    canonical_event_name,
+    event_aliases,
+    event_name,
+)
 
 
 def _all_day_brain(engine: GenesisEngine) -> NetworkBrain:
@@ -372,6 +387,9 @@ def test_boost_service_auth_and_panel() -> None:
     assert report["ok"] is True
     assert adapter.last_snapshot
     assert all(event["visibility"] == "public" for event in adapter.last_events)
+    published = service.publish()
+    assert published["adapter"]["players"] == len(engine.brain.identities)
+    assert published["servers"] == len(engine.brain.servers)
     result = service.apply_boost("na-main", 2)
     assert result["server"]["boost_level"] == 2
     assert result["server"]["max_ai_players"] is None
@@ -380,8 +398,20 @@ def test_boost_service_auth_and_panel() -> None:
     assert state["hardware"]["status"] in {"ok", "warning", "critical"}
     assert state["show_ai_tag"] is False
     assert result["server"]["target_ai_players"] == 35
-    assert "BOOST CONTROL" in render_panel()
     panel = render_panel()
+    assert "GENESIS manages AI citizens" in panel
+    assert "AI only — no real accounts" in panel
+    assert "What GENESIS is learning from live play" in panel
+    assert "Update AI target" in panel
+    assert "Advance world once" in panel
+    assert "Pause auto growth" in panel
+    assert "No hard AI cap (unlimited mode)" in panel
+    assert "position: sticky" in panel
+    assert 'aria-live="polite"' in panel
+    assert "TELEMETRY_NOISE" in panel
+    assert "Citizen action failed" in panel
+    assert "Search by name, clan, faction, or mood" in panel
+    assert "Operator access key" in panel
     assert "banner" in panel
     assert "CPU" in panel
     assert "max_ai_players === null" in panel
@@ -425,6 +455,10 @@ def test_kobacore_batch_publishes_only_public_events(tmp_path: Path) -> None:
         "GENESIS_STORY_ARC",
         "GENESIS_RITUAL",
     ]
+    assert batch["events"][0]["event_aliases"] == [
+        "KOBA_ETERNAL_STORY_ARC",
+        "KOBA_GENESIS_STORY_ARC",
+    ]
     assert batch["snapshot"]["online_ai"] == 3
     assert batch["source"] == "koba_genesis"
 
@@ -445,6 +479,85 @@ def test_kobacore_inbox_is_bounded_when_bridge_is_offline(tmp_path: Path) -> Non
     sink.publish(snapshot, [])
     sink.publish(snapshot, [])
     assert len(list(tmp_path.glob("batch-*.json"))) == 1
+
+
+def test_legacy_event_names_are_canonicalized() -> None:
+    assert event_name("story arc") == "GENESIS_STORY_ARC"
+    assert event_aliases("story arc") == [
+        "KOBA_ETERNAL_STORY_ARC",
+        "KOBA_GENESIS_STORY_ARC",
+    ]
+    assert canonical_event_name("KOBA_ETERNAL_STORY_ARC") == "GENESIS_STORY_ARC"
+    assert canonical_event_name("KOBA_GENESIS_RITUAL") == "GENESIS_RITUAL"
+    assert canonical_event_name("GENESIS_RITUAL") == "GENESIS_RITUAL"
+
+
+def test_head_requests_return_headers_without_bodies() -> None:
+    engine = GenesisEngine.demo(players=4, servers=2)
+    service = GenesisService(engine, LocalServerAdapter(), token="head-token")
+    server = make_server(service, port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    try:
+        for path, headers in (
+            ("/panel", {}),
+            ("/health", {}),
+            ("/v1/state", {"Authorization": "Bearer head-token"}),
+        ):
+            request = Request(f"http://127.0.0.1:{port}{path}", headers=headers, method="HEAD")
+            with urlopen(request, timeout=3) as response:
+                assert response.status == 200
+                assert response.read() == b""
+                assert int(response.headers["Content-Length"]) > 0
+                assert "Content-Security-Policy" in response.headers
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_generated_operator_token_is_private_and_never_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token_file = tmp_path / "operator.token"
+    args = SimpleNamespace(
+        host="127.0.0.1",
+        port=0,
+        token="",
+        token_file=token_file,
+        config=None,
+        state=tmp_path / "state.json",
+        adapter="local",
+        endpoint="",
+        adapter_token="",
+        adapter_out=tmp_path / "adapter.json",
+        actions=tmp_path / "actions.json",
+        action_ttl=12,
+        kobacore_inbox=tmp_path / "inbox",
+        interval=1,
+        once=True,
+        players=2,
+        servers=1,
+        seed=7,
+    )
+    assert run_serve(args) == 0
+    output = capsys.readouterr().out
+    token = token_file.read_text(encoding="utf-8").strip()
+    assert token
+    assert token not in output
+    assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+
+    write_operator_token(token_file, "replacement-token")
+    assert token_file.read_text(encoding="utf-8").strip() == "replacement-token"
+    assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+
+    args.token = "provided-token"
+    args.state = tmp_path / "provided-state.json"
+    args.token_file = tmp_path / "provided.token"
+    assert run_serve(args) == 0
+    assert not args.token_file.exists()
+    assert "provided-token" not in capsys.readouterr().out
 
 
 def test_service_writes_kobacore_batch(tmp_path: Path) -> None:
@@ -491,6 +604,8 @@ def test_strengthened_demo_writes_reports_and_scenario_events(tmp_path: Path) ->
 def test_kobacore_bridge_source_uses_publish_live_event() -> None:
     source = Path("plugin/KobaGenesisBridge.cs").read_text(encoding="utf-8")
     assert 'PublishLiveEvent' in source
+    assert 'CanonicalEventName' in source
+    assert 'event_aliases' in source
     assert 'koba_genesis' in source
     assert 'KobaCore' in source
     assert 'declared_ai' in source
@@ -635,7 +750,7 @@ def test_http_adapter_panel_and_boost_route() -> None:
     try:
         with urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as response:
             health = json.loads(response.read())
-        assert health["service"] == "koba-genesis"
+        assert health["service"] == "genesis"
 
         request = Request(
             f"http://127.0.0.1:{port}/v1/servers",
@@ -691,11 +806,59 @@ def test_http_adapter_panel_and_boost_route() -> None:
 
         with urlopen(f"http://127.0.0.1:{port}/panel", timeout=3) as response:
             panel = response.read().decode()
-        assert "BOOST CONTROL" in panel
+            csp = response.headers.get("Content-Security-Policy", "")
+            assert "default-src 'none'" in csp
+            assert "unsafe-inline" not in csp
+            assert "style-src-attr" not in csp
+            nonce_match = re.search(r"script-src 'nonce-([^']+)'", csp)
+            assert nonce_match is not None
+            nonce = nonce_match.group(1)
+            assert f'<style nonce="{nonce}">' in panel
+            assert f'<script nonce="{nonce}">' in panel
+            assert "frame-ancestors 'none'" in csp
+            assert "object-src 'none'" in csp
+            assert response.headers.get("X-Content-Type-Options") == "nosniff"
+            assert response.headers.get("X-Frame-Options") == "DENY"
+            assert response.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+            assert response.headers.get("Cross-Origin-Resource-Policy") == "same-origin"
+        assert "AI population" in panel
+        assert "GENESIS" in panel
+        assert 'style="' not in panel
+        with urlopen(f"http://127.0.0.1:{port}/panel", timeout=3) as response:
+            second_csp = response.headers.get("Content-Security-Policy", "")
+            response.read()
+        second_nonce = re.search(r"script-src 'nonce-([^']+)'", second_csp)
+        assert second_nonce is not None
+        assert second_nonce.group(1) != nonce
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_service_is_loopback_only_and_requires_a_token(tmp_path: Path) -> None:
+    engine = GenesisEngine.demo(players=4, servers=2)
+    service = GenesisService(
+        engine,
+        LocalServerAdapter(),
+        token="loopback-token",
+        action_path=tmp_path / "actions.json",
+    )
+    assert is_loopback_host("127.0.0.1") is True
+    assert is_loopback_host("::1") is True
+    assert is_loopback_host("localhost") is True
+    assert is_loopback_host("0.0.0.0") is False
+    with pytest.raises(ServiceError, match="internal-only"):
+        make_server(service, host="0.0.0.0", port=0)
+
+    no_token = GenesisService(
+        engine,
+        LocalServerAdapter(),
+        action_path=tmp_path / "actions.json",
+    )
+    assert no_token.authorize(None) is False
+    with pytest.raises(ServiceError, match="operator token"):
+        make_server(no_token, port=0)
 
 
 def test_social_activity_respects_fear() -> None:

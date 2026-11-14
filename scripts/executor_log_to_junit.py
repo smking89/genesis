@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert the Koba Genesis executor harness's PASS/FAIL log to JUnit XML."""
+"""Convert the GENESIS executor harness's PASS/FAIL log to JUnit XML."""
 
 from __future__ import annotations
 

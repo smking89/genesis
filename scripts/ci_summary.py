@@ -37,7 +37,7 @@ def _coverage_percent(path: Path) -> float | None:
 
 def build_summary(junit: Path, coverage: Path) -> str:
     counts = _junit_counts(junit)
-    lines = [MARKER, "## Koba Genesis CI", ""]
+    lines = [MARKER, "## GENESIS CI", ""]
     if counts is None:
         lines.append("- **Tests:** report unavailable")
     else:

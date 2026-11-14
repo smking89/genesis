@@ -2,5 +2,6 @@
 # Update these deliberately, together with the workflow.
 pytest==9.2.0
 ruff==0.17.5
+playwright==1.65.2
 pytest-cov==7.1.0
 coverage==7.17.3

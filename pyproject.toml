@@ -1,7 +1,7 @@
 [project]
 name = "koba-genesis"
 version = "0.1.0"
-description = "Deterministic AI-player and world-simulation core for KOBA GENESIS"
+description = "Deterministic AI-player and world-simulation core for GENESIS"
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]

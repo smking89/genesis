@@ -1,4 +1,4 @@
-# KOBA Genesis client harness
+# GENESIS client harness
 
 `scripts/koba_client_harness.py` launches the real Rust client against a local
 Genesis server, watches the dedicated server log for the connection, optionally

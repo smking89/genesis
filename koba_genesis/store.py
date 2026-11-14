@@ -1,4 +1,4 @@
-"""JSON persistence for KOBA GENESIS state.
+"""JSON persistence for GENESIS state.
 
 State files contain no credentials, platform tokens or control secrets.  The
 generic codec walks the typed dataclasses so new simulation fields persist

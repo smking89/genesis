@@ -1,6 +1,6 @@
-# KOBA GENESIS
+# GENESIS
 
-KOBA GENESIS is the internal simulation layer that combines the **AI Player
+GENESIS is the internal simulation layer that combines the **AI Player
 Network**, the **Genesis engine** and the **Advanced World Systems** into one
 deterministic, persistent world model.
 
@@ -8,13 +8,18 @@ It is a simulation core, not a game client. A server adapter translates its
 events into real spawns, quests, market prices, chat or cinematic cues. GENESIS
 owns the decisions, state, memory and long-term consequences.
 
+> **Internal-only tool.** GENESIS is operated by staff on loopback or a
+> private management path. It has no customer accounts, public signup, billing,
+> public plugin keys, or internet-facing deployment path. Do not put it behind a
+> public reverse proxy.
+
 ```bash
 .venv/bin/python -m koba_genesis demo --ticks 24 --players 18 --servers 4
 .venv/bin/python -m koba_genesis inspect output/genesis_demo/state.json
 ```
 
-The demo writes `state.json`, `telemetry.jsonl`, `report.json` and a public
-event batch in `kobacore-inbox/`, then prints online population, server load,
+The demo writes `state.json`, `telemetry.jsonl`, `report.json` and a
+public-visibility event batch in `kobacore-inbox/`, then prints online population, server load,
 event mix, active clans, quests and story arcs. Its deterministic incident
 timeline adds a raid, war, festival, truce and counter-raid so the world systems
 have something to react to. With the default unlimited servers the pool grows
@@ -47,7 +52,7 @@ to the configured boost demand (275 identities for the four defaults).
 | Operator service | `service.py` | authenticated tick/boost/event routes and a dependency-free HTTP server |
 | KobaCore telemetry | `telemetry.py`, `plugin/KobaGenesisBridge.cs` | atomic public-event batches for `KobaCore.PublishLiveEvent` |
 | Game-side avatars | `plugin/KobaGenesisAgent.cs` | declared-AI snapshot reconciliation into native NPC avatars |
-| Boost panel | `panel.py` | staff-only browser panel for per-server boost levels |
+| Operations dashboard | `panel.py` | staff-only Overview, Servers, Performance, Trends and AI citizens roster |
 | Configuration | `config.py`, `config/default_world.json` | schedules, servers, boost caps, profile ranges and chat styles |
 | Persistence | `store.py` | typed JSON state, atomic writes, schema version |
 
@@ -68,7 +73,7 @@ GenesisService
 ├── GenesisEngine       one tick + full state snapshot
 ├── ServerAdapter       local JSON file or HTTP game-bridge publish
 ├── KobaCoreTelemetry    atomic public-event inbox batches
-└── Boost panel         authenticated /v1/boost route and /panel page
+└── Operations dashboard  authenticated /v1/boost route and /panel page
 ```
 
 Every tick returns a `TickReport` containing typed `GenesisEvent` records. The
@@ -77,7 +82,7 @@ events to JSONL. This is the integration seam for `KobaCore.PublishLiveEvent`:
 the adapter publishes declared-AI snapshots and translated world events; internal
 control identifiers stay out of game clients and server-owner panels.
 
-## Run the service and panel
+## Run the service and dashboard
 
 ```bash
 .venv/bin/python -m koba_genesis serve \
@@ -86,18 +91,27 @@ control identifiers stay out of game clients and server-owner panels.
   --config koba_genesis/config/default_world.json
 ```
 
-The command prints an operator token (or use `--token`). Open
-`http://127.0.0.1:8787/panel`, paste the token and change a server's boost level.
-The token is required for every mutation and for state reads; `/health` is public.
+The command writes a generated operator access key to `<state>.token` with mode
+`600` (or to `--token-file`). It never prints the key. Use `--token` to supply
+one explicitly. Open `http://127.0.0.1:8787/panel`, paste the key from that file,
+and use the Overview, Servers,
+Performance, Trends and AI citizens views. The bottom action bar exposes
+Overview, Find citizen, Add event, Publish and Profile actions.
+The operator access key is required for every mutation and for state reads.
+`/health` and `/panel` are reachable without a token only because the listener
+is loopback; the service refuses non-loopback binds and refuses to start without
+an operator token.
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
-| `GET /panel` | no | boost-control page |
+| `GET /panel` | no | operations dashboard |
 | `GET /health` | no | service health |
+| `HEAD /panel`, `HEAD /health` | no | same headers as GET, without a body |
 | `GET /v1/servers` | yes | server rows, targets and host hardware |
 | `GET /v1/state` | yes | summary, society state, hardware and recent events |
 | `GET /v1/events?limit=50` | yes | telemetry events |
-| `POST /v1/tick` | yes | run one tick and publish |
+| `POST /v1/tick` | yes | run one world step and publish |
+| `POST /v1/publish` | yes | publish the current snapshot without advancing the world |
 | `POST /v1/boost` | yes | `{server_id, boost_level}` |
 | `POST /v1/event` | yes | queue an external world event |
 | `POST /v1/heartbeat` | yes | `{server_id, real_player_count or human_online_count, server_max_slots, fps, entity_count}` from the game bridge |
@@ -111,14 +125,27 @@ society summary) plus translated events; it never contains a fabricated Steam ID
 The full contract, event vocabulary and bridge responsibilities are in
 [`docs/koba-genesis-server-adapter.md`](docs/koba-genesis-server-adapter.md).
 
+## Internal-only posture
+
+- `serve` accepts loopback hosts only (`127.0.0.1`, `::1`, `localhost`).
+- An operator token is mandatory; empty-token servers are rejected.
+- `/health` and `/panel` are intentionally unauthenticated but never exposed
+  beyond loopback. Use an SSH tunnel for remote administration.
+- The dashboard sends a per-response CSP nonce for its script and style
+  elements, denies framing and objects, and restricts connections to `self`.
+- The guest-facing path is the game bridge. This process is not a customer
+  portal and must not be published through a public reverse proxy.
+
 ## KobaCore telemetry
 
-Every service tick writes one atomic public-event batch to
+Every service tick writes one atomic public-visibility event batch to
 `output/genesis_service/kobacore-inbox` (override with `--kobacore-inbox`). The
 batch is consumed by [`plugin/KobaGenesisBridge.cs`](plugin/KobaGenesisBridge.cs),
 which calls `KobaCore.PublishLiveEvent("koba_genesis", event, payload)` and
 archives the file. Internal events, player conversations and operator control
 telemetry are excluded. The bridge marks every payload with `declared_ai: true`.
+Legacy `KOBA_ETERNAL_*` and `KOBA_GENESIS_*` event names are canonicalized to
+`GENESIS_*`; each batch event also lists its aliases in `event_aliases`.
 
 ```bash
 .venv/bin/python -m koba_genesis serve --kobacore-inbox oxide/data/KobaGenesis/inbox
@@ -152,9 +179,9 @@ falls back to `/proc` when `psutil` is unavailable. Heartbeats may add `fps` and
 | `warning` | CPU > 75%, RAM > 80%, or server FPS < 30 |
 | `critical` | CPU > 90%, RAM > 90%, or server FPS < 15 |
 
-The top of `/panel` renders live meters and a non-blocking warning banner. The
-panel never refuses a manual boost because of hardware pressure; it tells the
-operator before they raise it.
+The `/panel` Performance view renders live meters and a non-blocking warning
+banner. The dashboard never refuses a manual AI-presence increase because of
+hardware pressure; it tells the operator before they raise it.
 
 ## Human priority, capacity and queues
 
@@ -220,8 +247,8 @@ persistent learners live on `NetworkBrain` and survive save/load:
   scored by observed durability, and a builder with raid evidence follows the
   best-performing upgrade sequence instead of a fixed order.
 
-The `/panel` learning banner shows observed username samples, encounter count and
-the current best base sequence. The same summary is available in `/v1/servers`,
+The `/panel` Trends view shows observed username samples, encounter count and the
+current best base sequence. The same summary is available in `/v1/servers`,
 `/v1/state` and `engine.learning_summary()`.
 
 ## Resource-owned base and gear decisions
@@ -253,9 +280,9 @@ only the paid action;
 `KobaGenesisAgent` has an opt-in adaptive-action executor for that purpose, with
 owner checks and a durable action-receipt file for replay safety.
 
-The service exposes a soft throttle at `POST /v1/throttle` (and a `/panel`
-toggle). When enabled, automatic pool expansion pauses and `/v1/tick` returns a
-warning; manual boost changes remain available.
+The service exposes a soft throttle at `POST /v1/throttle` (labelled "Pause auto
+growth" in `/panel`). When enabled, automatic pool expansion pauses and
+`/v1/tick` returns a warning; manual AI-presence changes remain available.
 
 ## Configuration
 
@@ -295,7 +322,9 @@ This makes replays, regression tests and incident investigation possible.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_koba_genesis.py tests/test_koba_hardening.py
+.venv/bin/python -m pytest -q tests/test_koba_genesis.py tests/test_koba_hardening.py \
+  tests/test_koba_genesis_mobile.py
+.venv/bin/python -m pytest -q tests/test_koba_genesis_browser_mobile.py  # Chromium
 ```
 
 The suite covers scheduling, optional caps, dynamic pool expansion, deterministic migration, friendship and

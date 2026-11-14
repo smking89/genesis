@@ -1,5 +1,5 @@
 [Unit]
-Description=KOBA GENESIS simulation service
+Description=GENESIS simulation service
 After=network-online.target
 Wants=network-online.target
 

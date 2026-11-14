@@ -1,4 +1,4 @@
-"""Shared data models for KOBA GENESIS.
+"""Shared data models for GENESIS.
 
 The package is deliberately game-agnostic.  Rust terminology appears only in the
 adapter-facing documentation; every simulation object here can be driven by a

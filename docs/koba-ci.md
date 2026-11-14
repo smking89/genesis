@@ -1,4 +1,4 @@
-# Koba Genesis CI
+# GENESIS CI
 
 The hosted workflow is
 [`.github/workflows/koba-genesis-ci.yml`](../.github/workflows/koba-genesis-ci.yml).

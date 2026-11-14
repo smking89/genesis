@@ -7,6 +7,9 @@ public issue with exploit details, credentials or live-server endpoints.
 
 ## Command boundary
 
+- Generated operator tokens are written to `<state>.token` with mode `600` and
+  are never printed to stdout. Keep that file out of version control; `*.token`
+  is ignored by Git.
 - Set `KOBA_COMMAND_SECRET` in the service environment and the matching
   `Command signing secret` in the Oxide configuration. Do not commit either value.
 - Enable `Require signed commands` on production bridges.

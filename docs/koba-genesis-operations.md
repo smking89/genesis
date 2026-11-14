@@ -1,4 +1,4 @@
-# KOBA GENESIS operations
+# GENESIS operations
 
 This document covers the hardening layer around the simulation. The simulation
 still owns resources and decisions; the server bridge owns physical mutation.

@@ -1,4 +1,4 @@
-"""Adaptive learning models for KOBA GENESIS.
+"""Adaptive learning models for GENESIS.
 
 The learners in this module only consume anonymised observations. In particular,
 ``UsernameLearner`` stores aggregate style counts and hashes, never raw human

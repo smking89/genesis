@@ -12,7 +12,14 @@ from .adapter import build_snapshot, create_adapter, translate_event
 from .engine import GenesisEngine
 from .evaluation import ScenarioCase, run_scenario
 from .models import GenesisEvent
-from .service import GenesisService, default_state_path, make_token, run_service
+from .service import (
+    GenesisService,
+    default_state_path,
+    is_loopback_host,
+    make_token,
+    run_service,
+    write_operator_token,
+)
 from .telemetry import KobaCoreTelemetrySink
 
 
@@ -32,9 +39,19 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("--config", type=Path, help="world JSON configuration")
     inspect.add_argument("--json", action="store_true")
     serve = sub.add_parser("serve", help="run the adapter service and operations dashboard")
-    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="loopback address only; GENESIS is never exposed publicly",
+    )
     serve.add_argument("--port", type=int, default=8787)
     serve.add_argument("--token", default="", help="operator token; generated when empty")
+    serve.add_argument(
+        "--token-file",
+        type=Path,
+        default=None,
+        help="where to write a generated operator token; defaults to <state>.token",
+    )
     serve.add_argument("--config", type=Path, help="world JSON configuration")
     serve.add_argument("--state", type=Path, default=default_state_path())
     serve.add_argument("--adapter", choices=("local", "http"), default="local")
@@ -214,10 +231,10 @@ def run_demo(args: argparse.Namespace) -> int:
         print(json.dumps(summary, indent=2, sort_keys=True))
     else:
         print()
-        print("KOBA GENESIS")
+        print("GENESIS")
         print(f"  state     : {state_path}")
         print(f"  telemetry : {telemetry_path}")
-        print(f"  kobacore  : {kobacore.path} ({kobacore.events} public events)")
+        print(f"  kobacore  : {kobacore.path} ({kobacore.events} public-visibility events)")
         print(f"  report    : {report_path}")
         print(f"  tick      : {summary['tick']}")
         print(f"  players   : {summary['players']} ({summary['online']} online, {summary['queueing']} queued)")
@@ -252,13 +269,19 @@ def run_inspect(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
-        print("KOBA GENESIS state")
+        print("GENESIS state")
         for key, value in result.items():
             print(f"  {key}: {value}")
     return 0
 
 
 def run_serve(args: argparse.Namespace) -> int:
+    if not is_loopback_host(args.host):
+        print(
+            "GENESIS is internal-only and refuses non-loopback hosts. "
+            "Use 127.0.0.1, ::1, or localhost."
+        )
+        return 2
     state = Path(args.state)
     if state.exists():
         engine = GenesisEngine.load(state, config_path=args.config)
@@ -276,6 +299,10 @@ def run_serve(args: argparse.Namespace) -> int:
         token=args.adapter_token,
     )
     token = args.token or make_token()
+    token_file = None
+    if not args.token:
+        token_file = Path(args.token_file) if args.token_file else state.with_suffix(".token")
+        write_operator_token(token_file, token)
     service = GenesisService(
         engine,
         adapter,
@@ -291,6 +318,7 @@ def run_serve(args: argparse.Namespace) -> int:
         host=args.host,
         port=args.port,
         interval_seconds=args.interval,
+        token_file=token_file,
         once=args.once,
     )
     return 0

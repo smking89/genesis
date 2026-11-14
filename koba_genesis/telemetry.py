@@ -1,4 +1,4 @@
-"""KobaCore telemetry transport for public GENESIS events.
+"""KobaCore telemetry transport for public-visibility GENESIS events.
 
 The simulation writes one atomic JSON batch per publish into an inbox.  The
 companion Oxide plugin (``plugin/KobaGenesisBridge.cs``) claims those files,
@@ -43,6 +43,25 @@ def event_name(source_kind: str) -> str:
     return f"GENESIS_{cleaned or 'EVENT'}"
 
 
+LEGACY_EVENT_PREFIXES = ("KOBA_ETERNAL_", "KOBA_GENESIS_")
+PRIMARY_EVENT_PREFIX = "GENESIS_"
+
+
+def event_aliases(source_kind: str) -> list[str]:
+    """Return legacy names that consumers may still use for this event."""
+    canonical = event_name(source_kind)
+    suffix = canonical[len(PRIMARY_EVENT_PREFIX) :]
+    return [f"{prefix}{suffix}" for prefix in LEGACY_EVENT_PREFIXES]
+
+
+def canonical_event_name(value: str) -> str:
+    """Normalize a legacy event name to the current GENESIS prefix."""
+    for prefix in LEGACY_EVENT_PREFIXES:
+        if value.startswith(prefix):
+            return f"{PRIMARY_EVENT_PREFIX}{value[len(prefix) :]}"
+    return value
+
+
 def build_batch(
     snapshot: dict[str, Any],
     events: list[dict[str, Any]],
@@ -73,6 +92,9 @@ def build_batch(
         "events": [
             {
                 "event": event_name(str(event.get("source_kind") or event.get("kind") or "event")),
+                "event_aliases": event_aliases(
+                    str(event.get("source_kind") or event.get("kind") or "event")
+                ),
                 "event_type": str(event.get("source_kind") or event.get("kind") or "event"),
                 "tick": int(event.get("tick", tick)),
                 "actor": str(event.get("actor", "")),
@@ -90,7 +112,7 @@ def build_batch(
 
 @dataclass(slots=True)
 class KobaCoreTelemetrySink:
-    """Write public telemetry batches for the KobaCore Oxide bridge."""
+    """Write public-visibility telemetry batches for the KobaCore Oxide bridge."""
 
     inbox: Path
     namespace: str = "koba_genesis"

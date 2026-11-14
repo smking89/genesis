@@ -1,4 +1,4 @@
-# Contributing to KOBA GENESIS
+# Contributing to GENESIS
 
 ## Local checks
 

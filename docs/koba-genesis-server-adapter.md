@@ -1,4 +1,4 @@
-# KOBA GENESIS — server adapter contract
+# GENESIS — server adapter contract
 
 The adapter is the boundary between the GENESIS simulation and a game server. It
 publishes a **declared-AI snapshot** plus translated world events. It does not

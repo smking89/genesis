@@ -1,6 +1,6 @@
 # KobaGenesisBridge
 
-Forwards public KOBA GENESIS telemetry batches to
+Forwards public-visibility GENESIS telemetry batches to
 `KobaCore.PublishLiveEvent`. It is deliberately a file-drop bridge: GENESIS runs
 as an operator service and may not share a process with the Rust server, while
 both processes can share a data directory.
@@ -54,9 +54,11 @@ accepts only:
 - `source == "koba_genesis"`;
 - event `visibility == "public"`.
 
-Every KobaCore payload receives `event`, `event_type`, `tick`, `actor`, `target`,
-`server_id`, `zone_id`, `batch_id`, `source` and `declared_ai: true`. The bridge
-never invents platform identities or publishes internal chat/control events.
+Every KobaCore payload receives `event`, `event_aliases`, `event_type`, `tick`,
+`actor`, `target`, `server_id`, `zone_id`, `batch_id`, `source` and
+`declared_ai: true`. Legacy `KOBA_ETERNAL_*` and `KOBA_GENESIS_*` names are
+canonicalized to `GENESIS_*` before publication. The bridge never invents
+platform identities or publishes internal chat/control events.
 
 ## Failure behavior
 

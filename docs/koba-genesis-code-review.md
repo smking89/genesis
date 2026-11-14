@@ -1,7 +1,27 @@
-# KOBA GENESIS — code review
+# GENESIS — code review
 
 Reviewed the new `koba_genesis/` package, its JSON configuration, adapter, HTTP
 service, boost panel and focused tests.
+
+## Latest pass
+
+- Generated operator tokens are written to `<state>.token` with mode `600` and
+  are never printed. Explicit `--token` values are not written to disk.
+- `HEAD` is supported on every `GET` route; the handler sends the same headers
+  and `Content-Length` without writing a response body.
+- `/favicon.ico` now returns `204` instead of a token challenge, so the browser
+  console stays clean on the unauthenticated panel.
+- Legacy `KOBA_ETERNAL_*` and `KOBA_GENESIS_*` event names are aliased to
+  `GENESIS_*`; batches expose the alternatives in `event_aliases` and the
+  KobaCore bridge canonicalizes legacy names before publishing.
+- Added a real Chromium mobile test at 390px and 320px, plus static mobile and
+  CSP contract tests.
+- Removed the obsolete public SaaS concept and the stale copied workspace under
+  `output/genesis-followups`.
+- Residual: `/panel` and `/health` are unauthenticated by design but loopback
+  only; the generated token file and `KOBA_COMMAND_SECRET` still need host-level
+  protection. The C# bridge was source-reviewed but not compiled in this
+  environment because `dotnet` is unavailable.
 
 ## Findings and fixes
 
@@ -10,8 +30,9 @@ service, boost panel and focused tests.
 The first service draft exposed boost changes directly. The service now requires
 an operator token for every mutation **and** state read (`/v1/boost`, `/v1/tick`,
 `/v1/event`, `/v1/heartbeat`, `/v1/servers`, `/v1/state`, `/v1/events`). `/health`
-and `/panel` remain public, but `/panel` contains no state until a token is
-entered. `serve` generates a random token when one is not supplied.
+and `/panel` remain unauthenticated but are loopback-only, and `/panel` contains
+no state until a token is entered. `serve` writes a generated token to a private
+`<state>.token` file and never prints it.
 
 ### P1 — A bridge outage could roll back a completed world tick
 
@@ -135,7 +156,7 @@ any KobaCore consumer.
 
 Added `KobaCoreTelemetrySink` and `plugin/KobaGenesisBridge.cs`. The sink writes
 one atomic batch (`.tmp` then rename), filters on `visibility == "public"`, caps
-public events and retains the newest 200 batches when the bridge is offline. The
+public-visibility events and retains the newest 200 batches when the bridge is offline. The
 Oxide bridge re-checks `schema_version`, `source` and public visibility, calls
 `KobaCore.PublishLiveEvent("koba_genesis", event, payload)`, adds
 `declared_ai: true`, and moves batches to `archive/` or `failed/`. Malformed

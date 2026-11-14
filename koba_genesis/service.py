@@ -1,10 +1,13 @@
-"""HTTP service and staff operations dashboard for KOBA GENESIS."""
+"""Loopback-only HTTP service and internal dashboard for GENESIS."""
 
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
+import os
 import secrets
+import socket
 import threading
 from dataclasses import asdict
 from datetime import timedelta
@@ -26,6 +29,52 @@ from .telemetry import KobaCoreReceipt, KobaCoreTelemetrySink
 
 class ServiceError(ValueError):
     pass
+
+
+def _csp(nonce: str | None = None) -> str:
+    script = f"'nonce-{nonce}'" if nonce else "'none'"
+    style = f"'nonce-{nonce}'" if nonce else "'none'"
+    # Script and style elements use a per-response nonce. The dashboard has no
+    # inline style attributes: data-driven widths use generated classes.
+    return (
+        "default-src 'none'; "
+        f"script-src {script}; "
+        f"style-src {style}; "
+        "connect-src 'self'; "
+        "img-src 'self' data:; "
+        "font-src 'self'; "
+        "base-uri 'none'; "
+        "form-action 'self'; "
+        "frame-ancestors 'none'; "
+        "object-src 'none'; "
+        "media-src 'none'; "
+        "frame-src 'none'; "
+        "worker-src 'none'; "
+        "manifest-src 'none'"
+    )
+
+
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": (
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=(), "
+        "serial=(), accelerometer=(), gyroscope=(), magnetometer=()"
+    ),
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Origin-Agent-Cluster": "?1",
+}
+
+
+def is_loopback_host(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class GenesisService:
@@ -68,9 +117,7 @@ class GenesisService:
         self.engine.soft_throttle_enabled = bool(value)
 
     def authorize(self, header: str | None) -> bool:
-        if not self.token:
-            return True
-        if not header:
+        if not self.token or not header:
             return False
         expected = f"Bearer {self.token}"
         return hmac.compare_digest(header.strip(), expected)
@@ -141,6 +188,19 @@ class GenesisService:
                     if self.engine.soft_throttle_enabled
                     else ""
                 ),
+            }
+
+    def publish(self) -> dict[str, Any]:
+        """Push the current snapshot to the bridge without advancing the world."""
+        with self.lock:
+            snapshot = build_snapshot(self.engine)
+            receipt = self.adapter.publish(snapshot, [])
+            self.last_receipt = receipt
+            return {
+                "ok": True,
+                "adapter": receipt.as_dict(),
+                "servers": len(snapshot["servers"]),
+                "players": len(snapshot["players"]),
             }
 
     def server_rows(self) -> list[dict[str, Any]]:
@@ -456,7 +516,7 @@ class GenesisService:
     def health(self) -> dict[str, Any]:
         return {
             "ok": True,
-            "service": "koba-genesis",
+            "service": "genesis",
             "tick": self.engine.tick_number,
             "players": len(self.engine.brain.identities),
             "servers": len(self.engine.brain.servers),
@@ -470,18 +530,38 @@ class GenesisService:
         }
 
 
+class _LoopbackHTTPServer(ThreadingHTTPServer):
+    """Threading HTTP server that can bind either IPv4 or IPv6 loopback."""
+
+    def __init__(self, server_address: tuple[str, int], handler: type[BaseHTTPRequestHandler]) -> None:
+        if ":" in server_address[0]:
+            self.address_family = socket.AF_INET6
+        super().__init__(server_address, handler)
+
+
 def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
-        server_version = "KobaGenesis/0.1"
+        server_version = "Genesis/0.1"
         protocol_version = "HTTP/1.1"
 
-        def _send(self, status: int, body: bytes, content_type: str) -> None:
+        def _send(
+            self,
+            status: int,
+            body: bytes,
+            content_type: str,
+            *,
+            nonce: str | None = None,
+        ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", _csp(nonce))
+            for name, value in _SECURITY_HEADERS.items():
+                self.send_header(name, value)
             self.end_headers()
-            self.wfile.write(body)
+            if not getattr(self, "_head_only", False):
+                self.wfile.write(body)
 
         def _json(self, status: int, data: Any) -> None:
             self._send(
@@ -514,10 +594,19 @@ def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             if parsed.path == "/panel":
-                self._send(200, render_panel().encode("utf-8"), "text/html; charset=utf-8")
+                nonce = secrets.token_urlsafe(16)
+                self._send(
+                    200,
+                    render_panel(nonce).encode("utf-8"),
+                    "text/html; charset=utf-8",
+                    nonce=nonce,
+                )
                 return
             if parsed.path == "/health":
                 self._json(200, service.health())
+                return
+            if parsed.path == "/favicon.ico":
+                self._send(204, b"", "image/x-icon")
                 return
             if not self._authorized():
                 return
@@ -560,6 +649,13 @@ def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
                 return
             self._json(404, {"ok": False, "error": "not found"})
 
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._head_only = True
+            try:
+                self.do_GET()
+            finally:
+                self._head_only = False
+
         def do_POST(self) -> None:  # noqa: N802
             if not self._authorized():
                 return
@@ -567,6 +663,9 @@ def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
             try:
                 if parsed.path == "/v1/tick":
                     self._json(200, service.tick())
+                    return
+                if parsed.path == "/v1/publish":
+                    self._json(200, service.publish())
                     return
                 if parsed.path == "/v1/boost":
                     body = self._body()
@@ -655,7 +754,7 @@ def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
 
         def log_message(self, format: str, *args: Any) -> None:
             # Keep the service log useful without dumping request bodies.
-            print(f"[koba-genesis] {self.address_string()} {format % args}")
+            print(f"[genesis] {self.address_string()} {format % args}")
 
     return Handler
 
@@ -666,8 +765,14 @@ def make_server(
     host: str = "127.0.0.1",
     port: int = 8787,
 ) -> ThreadingHTTPServer:
-    """Create a threading HTTP server without starting its event loop."""
-    server = ThreadingHTTPServer((host, port), _handler(service))
+    """Create a loopback-only threading HTTP server without starting it."""
+    if not is_loopback_host(host):
+        raise ServiceError(
+            "GENESIS is internal-only; bind 127.0.0.1, ::1, or localhost"
+        )
+    if not service.token:
+        raise ServiceError("GENESIS requires an operator token")
+    server = _LoopbackHTTPServer((host, port), _handler(service))
     server.daemon_threads = True
     server.allow_reuse_address = True
     return server
@@ -679,6 +784,7 @@ def run_service(
     host: str = "127.0.0.1",
     port: int = 8787,
     interval_seconds: int = 60,
+    token_file: Path | None = None,
     once: bool = False,
 ) -> None:
     if once:
@@ -691,23 +797,24 @@ def run_service(
             try:
                 report = service.tick()
                 print(
-                    f"[koba-genesis] tick {report['report']['tick']} "
+                    f"[genesis] tick {report['report']['tick']} "
                     f"online={report['report']['online']} adapters={len(report['servers'])}"
                 )
             except Exception as exc:  # noqa: BLE001 - keep the control service alive
-                print(f"[koba-genesis] tick failed: {exc}")
+                print(f"[genesis] tick failed: {exc}")
 
+    server = make_server(service, host=host, port=port)
     thread = threading.Thread(target=loop, name="genesis-tick", daemon=True)
     thread.start()
-    server = make_server(service, host=host, port=port)
-    print(f"[koba-genesis] panel: http://{host}:{port}/panel")
-    print(f"[koba-genesis] health: http://{host}:{port}/health")
-    if service.token:
-        print(f"[koba-genesis] operator token: {service.token}")
+    print(f"[genesis] internal panel: http://{host}:{port}/panel")
+    print(f"[genesis] health: http://{host}:{port}/health")
+    print("[genesis] loopback-only; do not expose publicly")
+    if token_file is not None:
+        print(f"[genesis] operator token file: {token_file} (mode 600)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\n[koba-genesis] stopping")
+        print("\n[genesis] stopping")
     finally:
         stop.set()
         server.server_close()
@@ -715,6 +822,21 @@ def run_service(
 
 def make_token() -> str:
     return secrets.token_urlsafe(24)
+
+
+def write_operator_token(path: str | Path, token: str) -> Path:
+    """Write a generated operator token to a private file, never stdout."""
+    if not token:
+        raise ServiceError("cannot write an empty operator token")
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(target, flags | nofollow, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(token + "\n")
+    os.chmod(target, 0o600)
+    return target
 
 
 def default_state_path() -> Path:

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Start the Genesis service and verify its HTTP contract.
+"""Start the GENESIS service and verify its HTTP contract.
 
 This is a process-level smoke test: it exercises the same `serve` entry point
 operators run, rather than importing the HTTP handler in-process. It verifies
-health, the public dashboard, token enforcement, state, boost/throttle routes,
-event ingestion, invalid payload handling, and two ticks, then shuts the child
-process down.
+health, the public dashboard, token enforcement, state, publish, boost/throttle
+routes, event ingestion, invalid payload handling, and two ticks, then shuts the
+child process down.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def _wait_for_health(base_url: str, process: subprocess.Popen[bytes], log_path: 
         except (URLError, TimeoutError, OSError, json.JSONDecodeError):
             time.sleep(0.2)
             continue
-        if status == 200 and payload.get("service") == "koba-genesis":
+        if status == 200 and payload.get("service") == "genesis":
             return payload
         time.sleep(0.2)
     raise RuntimeError(
@@ -98,7 +98,11 @@ def main() -> int:
 
                 panel_status, panel = _request(f"{base_url}/panel")
                 assert panel_status == 200, panel_status
-                assert b"KOBA" in panel, "panel did not render the Koba shell"
+                assert b"GENESIS" in panel, "panel did not render the GENESIS shell"
+                assert TOKEN not in log_path.read_text(encoding="utf-8")
+
+                head_status, head_body = _request(f"{base_url}/panel", method="HEAD")
+                assert head_status == 200 and head_body == b"", "HEAD /panel returned a body"
 
                 try:
                     _request(f"{base_url}/v1/state")
@@ -121,7 +125,7 @@ def main() -> int:
 
                 boost = json.dumps({"server_id": server_id, "boost_level": 1}).encode()
                 throttle = json.dumps({"enabled": True}).encode()
-                for path, payload in (("/v1/boost", boost), ("/v1/throttle", throttle)):
+                for path, payload in (("/v1/boost", boost), ("/v1/throttle", throttle), ("/v1/publish", None)):
                     try:
                         _request(
                             f"{base_url}{path}",
@@ -190,6 +194,13 @@ def main() -> int:
                 else:
                     raise AssertionError("malformed event body was accepted")
 
+                status, publish_body = _request(
+                    f"{base_url}/v1/publish", headers=auth, data=b"", method="POST"
+                )
+                assert status == 200, status
+                published = json.loads(publish_body)
+                assert published["ok"] is True and published["players"] >= 1, published
+
                 status, tick_body = _request(f"{base_url}/v1/tick", headers=auth, data=b"", method="POST")
                 assert status == 200, status
                 tick = json.loads(tick_body)
@@ -207,8 +218,8 @@ def main() -> int:
                 print(
                     "service smoke passed: "
                     f"health tick={health['tick']} servers={health['servers']} "
-                    f"panel={panel_status} auth=401/200 boost=200 throttle=200 "
-                    f"event=200 invalid=400 tick={second_tick['report']['tick']}"
+                    f"panel={panel_status} auth=401/200 publish=200 boost=200 "
+                    f"throttle=200 event=200 invalid=400 tick={second_tick['report']['tick']}"
                 )
             except Exception:
                 print(log_path.read_text(encoding="utf-8"), file=sys.stderr)

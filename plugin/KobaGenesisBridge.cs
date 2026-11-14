@@ -10,7 +10,7 @@ using Oxide.Plugins;
 namespace Oxide.Plugins
 {
     [Info("KobaGenesisBridge", "KOBA.GAMES", "1.0.0")]
-    [Description("Forwards declared-AI GENESIS public telemetry batches to KobaCore.PublishLiveEvent.")]
+    [Description("Forwards declared-AI GENESIS public-visibility telemetry batches to KobaCore.PublishLiveEvent.")]
     public class KobaGenesisBridge : RustPlugin
     {
         private Configuration config;
@@ -77,6 +77,7 @@ namespace Oxide.Plugins
         private class TelemetryEvent
         {
             [JsonProperty("event")] public string Event = "";
+            [JsonProperty("event_aliases")] public List<string> EventAliases = new List<string>();
             [JsonProperty("event_type")] public string EventType = "";
             [JsonProperty("tick")] public int Tick;
             [JsonProperty("actor")] public string Actor = "";
@@ -103,7 +104,7 @@ namespace Oxide.Plugins
             Directory.CreateDirectory(failedPath);
             permission.RegisterPermission("koba.genesis.admin", this);
             timer.Every(2f, ScanInbox);
-            Puts($"KobaGenesisBridge ready: watching {inboxPath} for public GENESIS batches.");
+            Puts($"KobaGenesisBridge ready: watching {inboxPath} for public-visibility GENESIS batches.");
         }
 
         private void ScanInbox()
@@ -154,7 +155,7 @@ namespace Oxide.Plugins
                 publishedEvents += published;
                 if (config.Verbose)
                 {
-                    Puts($"[KOBA Live] genesis batch {batch.BatchId}: {published} public event(s).");
+                    Puts($"[KOBA Live] genesis batch {batch.BatchId}: {published} public-visibility event(s).");
                 }
             }
             catch (Exception ex)
@@ -179,7 +180,9 @@ namespace Oxide.Plugins
                 var payload = item.Payload == null
                     ? new Dictionary<string, object>()
                     : new Dictionary<string, object>(item.Payload);
-                payload["event"] = item.Event;
+                var eventName = CanonicalEventName(item.Event);
+                payload["event"] = eventName;
+                payload["event_aliases"] = item.EventAliases ?? new List<string>();
                 payload["event_type"] = item.EventType;
                 payload["tick"] = item.Tick;
                 payload["actor"] = item.Actor;
@@ -192,16 +195,29 @@ namespace Oxide.Plugins
 
                 if (core != null)
                 {
-                    core.Call("PublishLiveEvent", config.Namespace, item.Event, payload);
+                    core.Call("PublishLiveEvent", config.Namespace, eventName, payload);
                 }
                 else
                 {
                     // Keep the documented fallback used by the other KOBA plugins.
-                    plugins.CallHook("PublishLiveEvent", config.Namespace, item.Event, payload);
+                    plugins.CallHook("PublishLiveEvent", config.Namespace, eventName, payload);
                 }
                 published++;
             }
             return published;
+        }
+
+        private static string CanonicalEventName(string eventName)
+        {
+            if (eventName.StartsWith("KOBA_ETERNAL_", StringComparison.Ordinal))
+            {
+                return "GENESIS_" + eventName.Substring("KOBA_ETERNAL_".Length);
+            }
+            if (eventName.StartsWith("KOBA_GENESIS_", StringComparison.Ordinal))
+            {
+                return "GENESIS_" + eventName.Substring("KOBA_GENESIS_".Length);
+            }
+            return eventName;
         }
 
         private void Quarantine(string file, string reason)

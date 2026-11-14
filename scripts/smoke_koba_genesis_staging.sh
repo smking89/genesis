@@ -10,7 +10,7 @@ if [[ -n "${KOBA_STAGING_TOKEN:-}" ]]; then
 fi
 
 curl -fsS "${auth[@]}" "${base}/health" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data.get("ok") is True, data; print("health ok", data.get("tick"))'
-curl -fsS "${base}/panel" | grep -q "KOBA" || { echo "panel did not render" >&2; exit 1; }
+curl -fsS "${base}/panel" | grep -q "GENESIS" || { echo "panel did not render" >&2; exit 1; }
 
 if [[ -n "${KOBA_STAGING_TOKEN:-}" ]]; then
   curl -fsS "${auth[@]}" "${base}/v1/actions" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert "actions" in data, data; print("action ledger reachable")'

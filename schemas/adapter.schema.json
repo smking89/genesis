@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://koba.games/schemas/genesis-adapter-v1.json",
-  "title": "KOBA GENESIS adapter payload",
+  "title": "GENESIS adapter payload",
   "type": "object",
   "required": ["schema_version", "snapshot", "events"],
   "properties": {

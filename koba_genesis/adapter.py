@@ -1,4 +1,4 @@
-"""Server adapter contract and transports for KOBA GENESIS.
+"""Server adapter contract and transports for GENESIS.
 
 A game server consumes a *declared-AI snapshot* plus public world events.  The
 adapter deliberately does not invent platform identities or connect clients on

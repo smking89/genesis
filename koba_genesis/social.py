@@ -1,4 +1,4 @@
-"""Friendship, clan and social simulation for KOBA GENESIS."""
+"""Friendship, clan and social simulation for GENESIS."""
 
 from __future__ import annotations
 

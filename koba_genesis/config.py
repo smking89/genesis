@@ -1,4 +1,4 @@
-"""JSON-backed configuration for KOBA GENESIS.
+"""JSON-backed configuration for GENESIS.
 
 The simulation code must not own operator-editable settings.  This module validates
 the JSON once and hands typed objects to the engine, so a malformed schedule or

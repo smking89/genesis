@@ -1,4 +1,4 @@
-"""KOBA GENESIS engine: network brain + Genesis + advanced world simulation."""
+"""GENESIS engine: network brain + Genesis + advanced world simulation."""
 
 from __future__ import annotations
 
