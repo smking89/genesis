@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from collections import Counter
 from pathlib import Path
 
 from .adapter import build_snapshot, create_adapter, translate_event
 from .engine import GenesisEngine
+from .evaluation import ScenarioCase, run_scenario
 from .models import GenesisEvent
 from .service import GenesisService, default_state_path, make_token, run_service
 from .telemetry import KobaCoreTelemetrySink
@@ -40,6 +42,13 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--adapter-token", default="", help="token sent to the game bridge")
     serve.add_argument("--adapter-out", type=Path, default=Path("output/genesis_service/adapter.json"))
     serve.add_argument(
+        "--actions",
+        type=Path,
+        default=Path("output/genesis_service/actions.json"),
+        help="durable action lifecycle ledger",
+    )
+    serve.add_argument("--action-ttl", type=int, default=12, help="acknowledgement timeout in ticks")
+    serve.add_argument(
         "--kobacore-inbox",
         type=Path,
         default=Path("output/genesis_service/kobacore-inbox"),
@@ -50,6 +59,16 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--players", type=int, default=18)
     serve.add_argument("--servers", type=int, default=4)
     serve.add_argument("--seed", type=int, default=7331)
+    receipts = sub.add_parser("receipts", help="summarize an Oxide action receipt JSONL file")
+    receipts.add_argument("path", type=Path)
+    receipts.add_argument("--json", action="store_true")
+    evaluate = sub.add_parser("eval", help="run fixed-seed offline policy scenarios")
+    evaluate.add_argument("--seed", type=int, default=7331)
+    evaluate.add_argument("--players", type=int, default=18)
+    evaluate.add_argument("--servers", type=int, default=4)
+    evaluate.add_argument("--ticks", type=int, default=24)
+    evaluate.add_argument("--config", type=Path)
+    evaluate.add_argument("--json", action="store_true")
     return parser
 
 
@@ -263,6 +282,9 @@ def run_serve(args: argparse.Namespace) -> int:
         token=token,
         state_path=state,
         kobacore=KobaCoreTelemetrySink(args.kobacore_inbox),
+        action_path=args.actions,
+        command_secret=os.environ.get("KOBA_COMMAND_SECRET", ""),
+        action_ttl_ticks=args.action_ttl,
     )
     run_service(
         service,
@@ -274,6 +296,52 @@ def run_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_receipts(args: argparse.Namespace) -> int:
+    counts: dict[str, int] = {}
+    reasons: dict[str, int] = {}
+    rows = 0
+    try:
+        lines = args.path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        print(f"cannot read receipts: {exc}")
+        return 2
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            counts["invalid"] = counts.get("invalid", 0) + 1
+            continue
+        rows += 1
+        state = "applied" if row.get("applied") else "rejected"
+        counts[state] = counts.get(state, 0) + 1
+        reason = str(row.get("reason", "") or "")
+        if reason:
+            reasons[reason] = reasons.get(reason, 0) + 1
+    result = {
+        "path": str(args.path),
+        "rows": rows,
+        "states": dict(sorted(counts.items())),
+        "reasons": dict(sorted(reasons.items())),
+    }
+    print(json.dumps(result, indent=2, sort_keys=True) if args.json else f"{result['path']}: {result['states']}")
+    return 0
+
+
+def run_eval(args: argparse.Namespace) -> int:
+    case = ScenarioCase(
+        name="offline",
+        seed=args.seed,
+        players=args.players,
+        servers=args.servers,
+        ticks=args.ticks,
+    )
+    result = run_scenario(case, config_path=args.config)
+    print(json.dumps(result.as_dict(), indent=2, sort_keys=True) if args.json else result.as_dict())
+    return 0
+
+
 def main() -> int:
     args = build_parser().parse_args()
     if args.command == "demo":
@@ -282,6 +350,10 @@ def main() -> int:
         return run_inspect(args)
     if args.command == "serve":
         return run_serve(args)
+    if args.command == "receipts":
+        return run_receipts(args)
+    if args.command == "eval":
+        return run_eval(args)
     return 2
 
 

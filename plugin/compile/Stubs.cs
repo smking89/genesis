@@ -7,6 +7,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 
 namespace Newtonsoft.Json
 {
@@ -30,9 +31,17 @@ namespace Newtonsoft.Json
 
     public static class JsonConvert
     {
-        public static T DeserializeObject<T>(string value) where T : class => null;
+        private static readonly JsonSerializerOptions Options = new JsonSerializerOptions
+        {
+            IncludeFields = true,
+            PropertyNameCaseInsensitive = true,
+        };
 
-        public static string SerializeObject(object value) => "{}";
+        public static T DeserializeObject<T>(string value) where T : class
+            => JsonSerializer.Deserialize<T>(value, Options);
+
+        public static string SerializeObject(object value)
+            => JsonSerializer.Serialize(value, value.GetType(), Options);
     }
 }
 
@@ -354,7 +363,7 @@ namespace Oxide.Plugins
 
     public abstract class BaseNetworkable
     {
-        public static IEnumerable<BaseNetworkable> serverEntities { get; } = Array.Empty<BaseNetworkable>();
+        public static IEnumerable<BaseNetworkable> serverEntities { get; set; } = Array.Empty<BaseNetworkable>();
 
         public string ShortPrefabName { get; set; } = "";
 
@@ -453,9 +462,13 @@ namespace Oxide.Plugins
     public class BuildingBlock : BaseCombatEntity
     {
         public BuildingGrade.Enum grade;
+        public int UpgradeCount;
+        public BuildingGrade.Enum LastGrade;
 
         public void UpgradeToGrade(BuildingGrade.Enum value)
         {
+            UpgradeCount += 1;
+            LastGrade = value;
             grade = value;
         }
     }
@@ -549,15 +562,27 @@ namespace Oxide.Plugins
     public class Item
     {
         public int amount;
+        public bool Dropped;
+        public Vector3 DropPosition;
 
         public void Drop(Vector3 position, Vector3 velocity)
         {
+            Dropped = true;
+            DropPosition = position;
         }
     }
 
     public class ItemContainer
     {
-        public bool Insert(Item item) => true;
+        public List<Item> items { get; } = new List<Item>();
+        public int capacity = int.MaxValue;
+
+        public bool Insert(Item item)
+        {
+            if (item == null || items.Count >= capacity) return false;
+            items.Add(item);
+            return true;
+        }
     }
 
     public class PlayerInventory
@@ -581,16 +606,22 @@ namespace Oxide.Plugins
 
     public static class ItemManager
     {
+        public static Func<string, int, Item> ItemFactory;
+
         public static ItemDefinition FindItemDefinition(string shortname) => null;
 
-        public static Item CreateByName(string shortname, int amount = 1) => null;
+        public static Item CreateByName(string shortname, int amount = 1)
+            => ItemFactory != null ? ItemFactory(shortname, amount) : null;
     }
 
     public sealed class GameManager
     {
         public static GameManager server { get; } = new GameManager();
 
-        public BaseEntity CreateEntity(string prefab, Vector3 position, Quaternion rotation) => null;
+        public static Func<string, Vector3, Quaternion, BaseEntity> EntityFactory;
+
+        public BaseEntity CreateEntity(string prefab, Vector3 position, Quaternion rotation)
+            => EntityFactory != null ? EntityFactory(prefab, position, rotation) : null;
     }
 
     public abstract class RustPlugin

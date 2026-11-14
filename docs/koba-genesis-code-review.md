@@ -627,3 +627,79 @@ source review.
 - `OwnerID == 0` is accepted only when explicitly enabled, and even then a
   server-created world object could be targeted. Prefer explicit AI owner ids or
   TC/team authorization in production.
+
+## Tenth pass — lifecycle, signing, authorization and verification
+
+### Implemented
+
+- A durable `ActionLedger` with proposed/dispatched/applied/rejected/expired/
+  dead-letter transitions, persistence, retention and acknowledgement endpoints.
+- Service reconciliation for applied base/inventory results and rejected-action
+  refunds/rollback where the latest matching local mutation is still current.
+- HMAC command envelopes covering command identity, target, quantity, deducted
+  costs, issue/expiry time and nonce, with a Python replay guard and C# verifier.
+- Fail-closed Python owner/team/target policy and C# use of per-AI owner/team/
+  authorized-user fields plus an explicit target prefix allow-list.
+- A pure construction planner for core pieces, doors and honeycomb, with the
+  plan attached to base action payloads.
+- Versioned adapter/event schemas, dependency-free conformance validation, a
+  mock bridge, state migration hooks, fixed-seed evaluation and lease/retention
+  helpers.
+- A fake-server C# executor harness, a stub build in CI, a guarded real-assembly
+  project/script and a self-hosted staging workflow.
+
+### Remaining boundaries
+
+- The stub C# project and executor harness compile and run on .NET 8. The
+  real-assembly project still needs the target server's Oxide/Rust DLLs; a real
+  compile and live-server test remain mandatory before deployment.
+- The C# team fallback depends on `BasePlayer.FindByID` and `currentTeam`; a
+  real TC privilege check and prefab/socket validation still belong in the target
+  server build.
+- The acknowledgement/refund path is conservative and local. It does not prove
+  that a physical Rust mutation succeeded; the bridge must send truthful results.
+- Action dispatch is not yet a background outbox with retry scheduling. Pending
+  records are visible and expire, but automatic redelivery requires operator or
+  future worker support.
+- Schema files and migrations are present, but production schema evolution still
+  needs a migration policy and compatibility fixtures for every released version.
+
+### Final verification note
+
+The Python hardening suite covers action state transitions, refund/rollback,
+signatures and replay, fail-closed authorization, construction planning,
+conformance, migration, leases, retention and deterministic evaluation. The demo,
+panel JavaScript parse and full test suite pass locally. The C# stub build and
+executor harness pass on .NET 8; the real target-server compile is still blocked
+on the Oxide/Rust assemblies.
+
+## Eleventh pass — acknowledgement wiring
+
+### Implemented
+
+- `KobaGenesisAgent` now posts `applied` and `rejected` results to
+  `POST /v1/action/ack` when `Action acknowledgement URL` is configured.
+- The request carries the command id, tick, AI/server/target, result, base tier,
+  crafted items and storage/drop placement when known.
+- `Action acknowledgement token` is sent as `Authorization: Bearer ...`, matching
+  the service's operator-token check; the timeout is configurable.
+- Acknowledgement POSTs run on a worker thread and never block the game tick or
+  repeat the paid mutation. Receipt persistence no longer depends on the service
+  being reachable.
+- The C# harness now starts a loopback listener, asserts the request is posted,
+  checks the bearer token, and verifies the body reports the applied base tier.
+
+### Findings and limits
+
+- Acknowledgement delivery is intentionally fire-and-forget. There is no durable
+  retry outbox; if the service is down, the executor logs a warning and the
+  action remains `dispatched` in the service until its TTL expires. The local
+  JSONL receipt is retained for audit/replay investigation.
+- `Action acknowledgement token` is stored in the Oxide configuration. Restrict
+  file permissions and use a dedicated token, not the general operator secret.
+- The worker calls `PrintWarning` on failure. Monitor server logs for repeated
+  acknowledgement failures; a future release should add a bounded local ack
+  spool and retry with backoff.
+- The service still trusts the bridge's result. A compromised bridge can mark a
+  rejected physical action as applied; the HMAC envelope authenticates commands,
+  not result receipts.

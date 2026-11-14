@@ -61,6 +61,9 @@ The bridge receives one JSON document:
         "mood_intensity": 0.1,
         "has_base": true,
         "base_position": [112.5, 8.0, -44.2],
+        "base_owner_id": 76561198000000000,
+        "base_team_id": 12345,
+        "base_authorized_user_ids": [76561198000000001],
         "base_tier": "wood",
         "honeycomb_count": 4,
         "door_tier": "metal",
@@ -169,6 +172,38 @@ allowed unowned structures; unowned structures are disabled by default). Success
 `Action receipt file` and reloaded on startup so snapshots cannot replay an
 already-applied paid action. Door and exact honeycomb placement remain
 target-build validation work; the executor never re-charges the AI's resources.
+
+Action events are also recorded in the durable GENESIS ledger as `proposed`,
+then `dispatched`, and finally `applied` or `rejected` from the bridge. Send
+acknowledgements to `POST /v1/action/ack` with the command ID and result; include
+`base_tier`, `crafted_items` and `placement` when known. Rejections refund the
+deducted resource cost and roll back the latest matching local mutation where
+safe. Unacknowledged actions expire and can become `dead_letter` entries.
+
+`KobaGenesisAgent` sends those acknowledgements automatically when `Action
+acknowledgement URL` and, for a protected service, `Action acknowledgement
+token` are configured. The executor posts applied and rejected results on a
+bounded worker thread; receipt persistence remains local and is not conditional
+on the service being reachable.
+
+When `KOBA_COMMAND_SECRET` is configured in the service, action events carry a
+top-level `auth` envelope:
+
+```json
+{
+  "version": 1,
+  "issued_at": 1763150400,
+  "expires_at": 1763150430,
+  "nonce": "9f6c...",
+  "signature": "hex-hmac"
+}
+```
+
+The signature covers the command ID, server, AI, target, quantity, deducted
+costs, timestamps and nonce. The bridge rejects expired, tampered or replayed
+envelopes before ownership checks. Players now carry `base_owner_id`,
+`base_team_id` and `base_authorized_user_ids` so the bridge can apply a
+per-AI ownership policy.
 
 ## Learning and resource telemetry
 

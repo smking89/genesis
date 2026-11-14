@@ -10,6 +10,7 @@ from typing import Any
 
 from .autonomy import AutonomyPlanner, ResourceAction
 from .config import GenesisConfig
+from .construction import ConstructionPlanner
 from .genesis import GenesisAgent
 from .models import (
     Activity,
@@ -80,6 +81,7 @@ class GenesisEngine:
         self.config = config or GenesisConfig.load()
         self.soft_throttle_enabled = bool(soft_throttle_enabled)
         self.planner = AutonomyPlanner(self.config, self.brain)
+        self.construction = ConstructionPlanner()
         self.brain.departure_timeout_ticks = self.config.return_to_base_timeout_ticks
 
     @property
@@ -481,14 +483,21 @@ class GenesisEngine:
                 online_members=support,
             )
             if action is not None:
-                events.append(
-                    self.planner.event_for(
-                        player_id,
-                        action,
-                        tick,
-                        server_id=state.current_server_id or "",
-                    )
+                event = self.planner.event_for(
+                    player_id,
+                    action,
+                    tick,
+                    server_id=state.current_server_id or "",
                 )
+                if action.kind in {"base_upgrade", "base_expansion"} and state.has_base:
+                    event.payload["construction_plan"] = self.construction.plan(
+                        action.target,
+                        anchor=state.base_position,
+                        base_tier=action.base_before or state.base_tier,
+                        honeycomb_count=max(0, state.honeycomb_count - 1),
+                        base_position=state.base_position or (0.0, 0.0, 0.0),
+                    ).as_dict()
+                events.append(event)
         return events
 
     def _feed_genesis(self, event: GenesisEvent) -> None:

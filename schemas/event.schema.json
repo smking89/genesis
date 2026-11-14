@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://koba.games/schemas/genesis-event-v1.json",
+  "title": "KOBA GENESIS bridge event",
+  "type": "object",
+  "required": ["tick", "kind", "actor"],
+  "properties": {
+    "tick": {"type": "integer"},
+    "kind": {"type": "string"},
+    "actor": {"type": "string"},
+    "target": {"type": "string"},
+    "server_id": {"type": "string"},
+    "zone_id": {"type": "string"},
+    "command_id": {"type": "string"},
+    "visibility": {"enum": ["public", "internal"]},
+    "payload": {"type": "object"},
+    "auth": {
+      "type": "object",
+      "required": ["version", "issued_at", "expires_at", "nonce", "signature"],
+      "properties": {
+        "version": {"const": 1},
+        "issued_at": {"type": "integer"},
+        "expires_at": {"type": "integer"},
+        "nonce": {"type": "string"},
+        "signature": {"type": "string"}
+      }
+    }
+  }
+}

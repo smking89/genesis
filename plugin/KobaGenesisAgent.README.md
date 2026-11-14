@@ -38,7 +38,16 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
     "Executor owner id": 0,
     "Authorized base owner ids": [],
     "Allow unowned structures": false,
-    "Action receipt file": "KobaGenesis/action-receipts.jsonl"
+    "Action receipt file": "KobaGenesis/action-receipts.jsonl",
+    "Action receipt max bytes": 1048576,
+    "Action acknowledgement URL": "",
+    "Action acknowledgement token": "",
+    "Action acknowledgement timeout seconds": 4,
+    "Require signed commands": false,
+    "Command signing secret": "",
+    "Command max age seconds": 60,
+    "Allowed action targets": ["base.core.", "base.door.", "base.expansion."],
+    "Authorized team ids": []
    }
    ```
 
@@ -78,6 +87,38 @@ replay does not apply the same action twice. The receipt key is the event's
 top-level `command_id` (or the legacy tick/kind/AI/target/quantity fallback). It
 does not charge resources again: GENESIS already deducted them.
 
+When `Command signing secret` is set, the executor verifies the HMAC command
+envelope before ownership checks. `Require signed commands` makes a missing
+secret or envelope a hard rejection. Receipts rotate at
+`Action receipt max bytes`; the previous file is retained as `.1` and loaded on
+startup. `Allowed action targets` is an explicit prefix allow-list.
+
+## Bridge acknowledgements
+
+Set `Action acknowledgement URL` to the GENESIS service endpoint, for example
+`http://127.0.0.1:8787/v1/action/ack`, and set `Action acknowledgement token` to
+the service operator token. After every applied, rejected, unsigned or otherwise
+refused action, the executor posts the command ID, result, tick, base tier (when
+known), crafted items and placement to the service. The service marks the durable
+action ledger `applied` or `rejected`; a rejection refunds the already-deducted
+resources.
+
+Acknowledgement delivery is asynchronous and deliberately non-blocking. A failed
+POST only prints a warning; it does not repeat the physical action or charge the
+AI again. The local receipt remains the audit fallback. If the service token is
+enabled, the plugin token must match it exactly.
+
+## Executor tests
+
+```bash
+dotnet run --project plugin/compile/KobaGenesisAgent.ExecutorTests.csproj --nologo
+```
+
+The fake-server harness covers fail-closed ownership, command-ID deduplication,
+receipt reload after restart, unsupported actions, authorized container
+insertion, drop fallback and replay after a simulated crash. It uses the stubs,
+so it validates executor logic and C# syntax, not the real Rust API surface.
+
 Before production use, validate building privilege, owner/TC authorization,
 prefab compatibility and item-container capacity on the target Rust build. The
 bridge should also report real gathering, loot, deaths and completed raids back
@@ -100,7 +141,8 @@ This plugin is deliberately a starter bridge, not a complete AI-player client:
 - It does not drive combat, quests or platform presence.
 - The action executor is intentionally conservative: door targets, honeycomb
   geometry and exact base-piece placement need target-server validation.
-- It does not confirm crafted inventory insertion back to GENESIS yet.
+- Acknowledgement POSTs are fire-and-forget; there is no durable retry outbox if
+  the service is offline. The local receipt is retained for audit.
 - It is stub-compiled only. The real Rust/Oxide assemblies and a live server are
   required before deployment.
 - The snapshot file must be produced atomically; GENESIS's local adapter already

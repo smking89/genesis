@@ -255,6 +255,9 @@ class AIPlayerState:
     has_base: bool = False
     base_zone_id: str = ""
     base_position: tuple[float, float, float] | None = None
+    base_owner_id: int = 0
+    base_team_id: int = 0
+    base_authorized_user_ids: tuple[int, ...] = ()
     return_started_tick: int = -1
     return_deadline_tick: int = -1
     departure_finalize_tick: int = -1

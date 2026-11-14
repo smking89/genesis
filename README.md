@@ -109,13 +109,13 @@ game-side bridge at `/v1/adapter/publish`. The default `local` adapter writes
 The contract contains the declared-AI snapshot (`schema_version`, servers, players,
 society summary) plus translated events; it never contains a fabricated Steam ID.
 The full contract, event vocabulary and bridge responsibilities are in
-[`docs/koba-genesis-server-adapter.md`](../docs/koba-genesis-server-adapter.md).
+[`docs/koba-genesis-server-adapter.md`](docs/koba-genesis-server-adapter.md).
 
 ## KobaCore telemetry
 
 Every service tick writes one atomic public-event batch to
 `output/genesis_service/kobacore-inbox` (override with `--kobacore-inbox`). The
-batch is consumed by [`plugin/KobaGenesisBridge.cs`](../plugin/KobaGenesisBridge.cs),
+batch is consumed by [`plugin/KobaGenesisBridge.cs`](plugin/KobaGenesisBridge.cs),
 which calls `KobaCore.PublishLiveEvent("koba_genesis", event, payload)` and
 archives the file. Internal events, player conversations and operator control
 telemetry are excluded. The bridge marks every payload with `declared_ai: true`.
@@ -127,11 +127,11 @@ telemetry are excluded. The bridge marks every payload with `declared_ai: true`.
 The bridge creates `inbox`, `archive` and `failed` directories under the Oxide
 data directory. Its config also controls the KobaCore plugin name, namespace and
 scan batch limit. See
-[`plugin/KobaGenesisBridge.README.md`](../plugin/KobaGenesisBridge.README.md).
+[`plugin/KobaGenesisBridge.README.md`](plugin/KobaGenesisBridge.README.md).
 
 For a starter game-side consumer that reconciles declared-AI snapshots into
 native NPC avatars, see
-[`plugin/KobaGenesisAgent.README.md`](../plugin/KobaGenesisAgent.README.md). It is
+[`plugin/KobaGenesisAgent.README.md`](plugin/KobaGenesisAgent.README.md). It is
 disabled by default and does not create client accounts.
 
 ## Unlimited population and hardware warnings
@@ -295,7 +295,7 @@ This makes replays, regression tests and incident investigation possible.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_koba_genesis.py
+.venv/bin/python -m pytest -q tests/test_koba_genesis.py tests/test_koba_hardening.py
 ```
 
 The suite covers scheduling, optional caps, dynamic pool expansion, deterministic migration, friendship and
@@ -308,8 +308,18 @@ religion, crime, lifecycle, story/quests, cross-server memory, persistence, JSON
 configuration, the adapter contract, HTTP/local adapters, KobaCore batches, the HTTP service, the
 strengthened demo and the boost panel.
 
-See [`docs/koba-genesis-code-review.md`](../docs/koba-genesis-code-review.md) for
+See [`docs/koba-genesis-code-review.md`](docs/koba-genesis-code-review.md) for
 the code-review findings and residual risks.
+
+## Hardening layer
+
+The `actions`, `authorization`, `signing`, `construction`, `conformance`,
+`migrations` and `scale` modules add a durable action lifecycle, fail-closed
+owner/team policy, HMAC command envelopes, a pure construction-plan generator,
+versioned contract checks and retention/lease helpers. The service exposes
+`/v1/actions`, `/v1/action/ack` and `/metrics`; set `KOBA_COMMAND_SECRET` to sign
+action envelopes. See [`docs/koba-genesis-operations.md`](docs/koba-genesis-operations.md)
+for the bridge acknowledgement and staging-verification workflow.
 
 ## Deliberate next adapters
 

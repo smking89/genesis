@@ -1,7 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Oxide.Core;
 using Oxide.Plugins;
@@ -20,7 +25,9 @@ namespace Oxide.Plugins
         private readonly Dictionary<string, Avatar> avatars = new Dictionary<string, Avatar>();
         private readonly Dictionary<string, BridgePlayer> bridgePlayers = new Dictionary<string, BridgePlayer>();
         private readonly HashSet<string> executedActions = new HashSet<string>();
+        private readonly HashSet<string> seenNonces = new HashSet<string>();
         private readonly System.Random random = new System.Random(7331);
+        private static readonly HttpClient ackClient = new HttpClient();
 
         private class Configuration
         {
@@ -43,6 +50,15 @@ namespace Oxide.Plugins
             [JsonProperty("Authorized base owner ids")] public List<ulong> AuthorizedBaseOwnerIds = new List<ulong>();
             [JsonProperty("Allow unowned structures")] public bool AllowUnownedStructures = false;
             [JsonProperty("Action receipt file")] public string ActionReceiptFile = "KobaGenesis/action-receipts.jsonl";
+            [JsonProperty("Action receipt max bytes")] public long ActionReceiptMaxBytes = 1048576;
+            [JsonProperty("Action acknowledgement URL")] public string ActionAckUrl = "";
+            [JsonProperty("Action acknowledgement token")] public string ActionAckToken = "";
+            [JsonProperty("Action acknowledgement timeout seconds")] public int ActionAckTimeoutSeconds = 4;
+            [JsonProperty("Require signed commands")] public bool RequireSignedCommands = false;
+            [JsonProperty("Command signing secret")] public string CommandSigningSecret = "";
+            [JsonProperty("Command max age seconds")] public int CommandMaxAgeSeconds = 60;
+            [JsonProperty("Allowed action targets")] public List<string> AllowedActionTargets = new List<string> { "base.core.", "base.door.", "base.expansion." };
+            [JsonProperty("Authorized team ids")] public List<ulong> AuthorizedTeamIds = new List<ulong>();
             [JsonProperty("Verbose")] public bool Verbose = false;
         }
 
@@ -66,6 +82,9 @@ namespace Oxide.Plugins
             [JsonProperty("declared_ai")] public bool DeclaredAi;
             [JsonProperty("activity")] public string Activity = "";
             [JsonProperty("base_position")] public List<float> BasePosition;
+            [JsonProperty("base_owner_id")] public ulong BaseOwnerId;
+            [JsonProperty("base_team_id")] public ulong BaseTeamId;
+            [JsonProperty("base_authorized_user_ids")] public List<ulong> BaseAuthorizedUserIds = new List<ulong>();
         }
 
         private class BridgeEvent
@@ -77,7 +96,17 @@ namespace Oxide.Plugins
             [JsonProperty("target")] public string Target = "";
             [JsonProperty("tick")] public int Tick;
             [JsonProperty("command_id")] public string CommandId = "";
+            [JsonProperty("auth")] public CommandAuth Auth;
             [JsonProperty("payload")] public Dictionary<string, object> Payload = new Dictionary<string, object>();
+        }
+
+        private class CommandAuth
+        {
+            [JsonProperty("version")] public int Version;
+            [JsonProperty("issued_at")] public long IssuedAt;
+            [JsonProperty("expires_at")] public long ExpiresAt;
+            [JsonProperty("nonce")] public string Nonce = "";
+            [JsonProperty("signature")] public string Signature = "";
         }
 
         private class Avatar
@@ -86,7 +115,7 @@ namespace Oxide.Plugins
             public Vector3 Target;
         }
 
-        private class ActionReceipt
+        public class ActionReceipt
         {
             [JsonProperty("key")] public string Key = "";
             [JsonProperty("tick")] public int Tick;
@@ -95,8 +124,12 @@ namespace Oxide.Plugins
             [JsonProperty("target")] public string Target = "";
             [JsonProperty("quantity")] public int Quantity;
             [JsonProperty("command_id")] public string CommandId = "";
+            [JsonProperty("nonce")] public string Nonce = "";
             [JsonProperty("applied")] public bool Applied;
             [JsonProperty("reason")] public string Reason = "";
+            [JsonProperty("base_tier")] public string BaseTier = "";
+            [JsonProperty("crafted_items")] public Dictionary<string, int> CraftedItems = new Dictionary<string, int>();
+            [JsonProperty("placement")] public string Placement = "";
             [JsonProperty("recorded_utc")] public string RecordedUtc = "";
         }
 
@@ -129,6 +162,11 @@ namespace Oxide.Plugins
             if (string.IsNullOrEmpty(config.ExpansionPrefab)) config.ExpansionPrefab = "assets/prefabs/building core/foundation/foundation.prefab";
             if (config.AuthorizedBaseOwnerIds == null) config.AuthorizedBaseOwnerIds = new List<ulong>();
             if (string.IsNullOrEmpty(config.ActionReceiptFile)) config.ActionReceiptFile = "KobaGenesis/action-receipts.jsonl";
+            if (config.ActionReceiptMaxBytes < 4096) config.ActionReceiptMaxBytes = 4096;
+            if (config.ActionAckTimeoutSeconds < 1) config.ActionAckTimeoutSeconds = 4;
+            if (config.CommandMaxAgeSeconds < 1) config.CommandMaxAgeSeconds = 60;
+            if (config.AllowedActionTargets == null) config.AllowedActionTargets = new List<string>();
+            if (config.AuthorizedTeamIds == null) config.AuthorizedTeamIds = new List<ulong>();
             SaveConfig();
         }
 
@@ -157,6 +195,7 @@ namespace Oxide.Plugins
             avatars.Clear();
             bridgePlayers.Clear();
             executedActions.Clear();
+            seenNonces.Clear();
         }
 
         private void ScanSnapshot()
@@ -285,6 +324,69 @@ namespace Oxide.Plugins
             return item.Tick + "|" + item.Kind + "|" + aiId + "|" + target + "|" + legacyQuantity;
         }
 
+        private static string CostsText(BridgeEvent item)
+        {
+            if (item.Payload == null || !item.Payload.TryGetValue("costs", out var raw) || raw == null) return string.Empty;
+            var costs = JsonConvert.DeserializeObject<Dictionary<string, double>>(JsonConvert.SerializeObject(raw));
+            if (costs == null) return string.Empty;
+            return string.Join(";", costs.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => pair.Key + "=" + pair.Value.ToString("0.000000", CultureInfo.InvariantCulture)));
+        }
+
+        private string CanonicalCommand(BridgeEvent item, string aiId, string target, int quantity)
+        {
+            var auth = item.Auth;
+            return string.Join("|", new[]
+            {
+                item.CommandId ?? string.Empty,
+                item.ServerId ?? string.Empty,
+                aiId ?? string.Empty,
+                target ?? string.Empty,
+                quantity.ToString(CultureInfo.InvariantCulture),
+                CostsText(item),
+                (auth != null ? auth.IssuedAt : 0).ToString(CultureInfo.InvariantCulture),
+                (auth != null ? auth.ExpiresAt : 0).ToString(CultureInfo.InvariantCulture),
+                auth != null ? (auth.Nonce ?? string.Empty) : string.Empty,
+            });
+        }
+
+        private static bool FixedEquals(string left, string right)
+        {
+            if (left == null || right == null || left.Length != right.Length) return false;
+            var difference = 0;
+            for (var index = 0; index < left.Length; index++) difference |= left[index] ^ right[index];
+            return difference == 0;
+        }
+
+        private string VerifyCommand(BridgeEvent item, string aiId, string target, int quantity)
+        {
+            if (string.IsNullOrEmpty(config.CommandSigningSecret))
+            {
+                return config.RequireSignedCommands ? "signing_secret_missing" : string.Empty;
+            }
+            if (item.Auth == null)
+            {
+                return "missing_auth";
+            }
+            if (item.Auth.Version != 1 || string.IsNullOrEmpty(item.Auth.Nonce) || string.IsNullOrEmpty(item.Auth.Signature))
+            {
+                return "invalid_auth";
+            }
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (item.Auth.IssuedAt > now + 5) return "not_yet_valid";
+            if (item.Auth.IssuedAt < now - config.CommandMaxAgeSeconds) return "stale";
+            if (item.Auth.ExpiresAt < now) return "expired";
+            if (seenNonces.Contains(item.Auth.Nonce)) return "replayed_nonce";
+            using (var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(config.CommandSigningSecret)))
+            {
+                var digest = hmac.ComputeHash(Encoding.UTF8.GetBytes(CanonicalCommand(item, aiId, target, quantity)));
+                var expected = BitConverter.ToString(digest).Replace("-", string.Empty).ToLowerInvariant();
+                if (!FixedEquals(expected, item.Auth.Signature.ToLowerInvariant())) return "bad_signature";
+            }
+            seenNonces.Add(item.Auth.Nonce);
+            return string.Empty;
+        }
+
         private Vector3 ActionPosition(Avatar avatar, BridgePlayer player)
         {
             if (player != null && player.BasePosition != null && player.BasePosition.Count >= 3)
@@ -307,12 +409,44 @@ namespace Oxide.Plugins
             return BuildingGrade.Enum.None;
         }
 
-        private bool IsAuthorizedOwner(BaseEntity entity)
+        private static string GradeName(BuildingGrade.Enum grade)
+        {
+            if (grade == BuildingGrade.Enum.Twigs) return "twig";
+            if (grade == BuildingGrade.Enum.Wood) return "wood";
+            if (grade == BuildingGrade.Enum.Stone) return "stone";
+            if (grade == BuildingGrade.Enum.Metal) return "metal";
+            if (grade == BuildingGrade.Enum.TopTier) return "armored";
+            return "";
+        }
+
+        private bool IsAllowedTarget(string target)
+        {
+            var normalized = (target ?? string.Empty).ToLowerInvariant();
+            if (string.IsNullOrEmpty(normalized) || config.AllowedActionTargets == null) return false;
+            return config.AllowedActionTargets.Any(prefix =>
+                !string.IsNullOrEmpty(prefix) && normalized.StartsWith(prefix.ToLowerInvariant(), StringComparison.Ordinal));
+        }
+
+        private bool IsAuthorizedOwner(BaseEntity entity, BridgePlayer player, string target = "")
         {
             if (entity == null) return false;
+            if (!string.IsNullOrEmpty(target) && !IsAllowedTarget(target)) return false;
+            if (player != null && player.BaseOwnerId != 0 && entity.OwnerID == player.BaseOwnerId) return true;
+            if (player != null && player.BaseAuthorizedUserIds != null
+                && player.BaseAuthorizedUserIds.Contains(entity.OwnerID)) return true;
             if (config.ExecutorOwnerId != 0 && entity.OwnerID == config.ExecutorOwnerId) return true;
             if (config.AuthorizedBaseOwnerIds != null
                 && config.AuthorizedBaseOwnerIds.Contains(entity.OwnerID)) return true;
+            if (player != null && player.BaseTeamId != 0)
+            {
+                var teamAllowed = config.AuthorizedTeamIds == null || config.AuthorizedTeamIds.Count == 0
+                    || config.AuthorizedTeamIds.Contains(player.BaseTeamId);
+                if (teamAllowed)
+                {
+                    var owner = BasePlayer.FindByID(entity.OwnerID);
+                    if (owner != null && owner.currentTeam != 0 && owner.currentTeam == player.BaseTeamId) return true;
+                }
+            }
             return config.AllowUnownedStructures && entity.OwnerID == 0;
         }
 
@@ -328,11 +462,18 @@ namespace Oxide.Plugins
 
         private void LoadActionReceipts()
         {
-            if (string.IsNullOrEmpty(actionReceiptPath) || !File.Exists(actionReceiptPath)) return;
+            if (string.IsNullOrEmpty(actionReceiptPath)) return;
+            LoadActionReceiptFile(actionReceiptPath);
+            LoadActionReceiptFile(actionReceiptPath + ".1");
+        }
+
+        private void LoadActionReceiptFile(string path)
+        {
+            if (!File.Exists(path)) return;
             string[] lines;
             try
             {
-                lines = File.ReadAllLines(actionReceiptPath);
+                lines = File.ReadAllLines(path);
             }
             catch (Exception ex)
             {
@@ -348,6 +489,7 @@ namespace Oxide.Plugins
                     if (receipt != null && receipt.Applied && !string.IsNullOrEmpty(receipt.Key))
                     {
                         executedActions.Add(receipt.Key);
+                        if (!string.IsNullOrEmpty(receipt.Nonce)) seenNonces.Add(receipt.Nonce);
                     }
                 }
                 catch (Exception ex)
@@ -357,9 +499,17 @@ namespace Oxide.Plugins
             }
         }
 
-        private void RecordAction(BridgeEvent item, string aiId, string target, int quantity, bool applied, string reason)
+        private void RecordAction(
+            BridgeEvent item,
+            string aiId,
+            string target,
+            int quantity,
+            bool applied,
+            string reason,
+            string baseTier = "",
+            Dictionary<string, int> craftedItems = null,
+            string placement = "")
         {
-            if (string.IsNullOrEmpty(actionReceiptPath)) return;
             var receipt = new ActionReceipt
             {
                 Key = ActionKey(item, aiId, target),
@@ -369,19 +519,99 @@ namespace Oxide.Plugins
                 Target = target ?? "",
                 Quantity = quantity,
                 CommandId = ActionCommandId(item),
+                Nonce = item.Auth != null ? item.Auth.Nonce : "",
                 Applied = applied,
                 Reason = reason ?? "",
+                BaseTier = baseTier ?? "",
+                CraftedItems = craftedItems ?? new Dictionary<string, int>(),
+                Placement = placement ?? "",
                 RecordedUtc = DateTime.UtcNow.ToString("o"),
             };
+            if (!string.IsNullOrEmpty(actionReceiptPath))
+            {
+                try
+                {
+                    var directory = Path.GetDirectoryName(actionReceiptPath);
+                    if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                    if (File.Exists(actionReceiptPath)
+                        && new FileInfo(actionReceiptPath).Length >= config.ActionReceiptMaxBytes)
+                    {
+                        var rotated = actionReceiptPath + ".1";
+                        if (File.Exists(rotated)) File.Delete(rotated);
+                        File.Move(actionReceiptPath, rotated);
+                    }
+                    File.AppendAllText(actionReceiptPath, JsonConvert.SerializeObject(receipt) + Environment.NewLine);
+                }
+                catch (Exception ex)
+                {
+                    PrintWarning($"KobaGenesisAgent could not persist an action receipt: {ex.Message}");
+                }
+            }
+            QueueActionAck(item, aiId, target, quantity, applied, reason, baseTier, craftedItems, placement);
+        }
+
+        private void QueueActionAck(
+            BridgeEvent item,
+            string aiId,
+            string target,
+            int quantity,
+            bool applied,
+            string reason,
+            string baseTier,
+            Dictionary<string, int> craftedItems,
+            string placement)
+        {
+            if (string.IsNullOrEmpty(config.ActionAckUrl)) return;
+            var commandId = ActionCommandId(item);
+            if (string.IsNullOrEmpty(commandId)) return;
+            var payload = new Dictionary<string, object>
+            {
+                ["command_id"] = commandId,
+                ["result"] = applied ? "applied" : "rejected",
+                ["tick"] = item.Tick,
+                ["ai_id"] = aiId ?? "",
+                ["server_id"] = item.ServerId ?? "",
+                ["target"] = target ?? "",
+                ["quantity"] = quantity,
+                ["reason"] = reason ?? "",
+            };
+            if (!string.IsNullOrEmpty(baseTier)) payload["base_tier"] = baseTier;
+            if (!string.IsNullOrEmpty(placement)) payload["placement"] = placement;
+            if (craftedItems != null && craftedItems.Count > 0) payload["crafted_items"] = craftedItems;
+            var url = config.ActionAckUrl;
+            var token = config.ActionAckToken;
+            var timeout = Math.Max(1, config.ActionAckTimeoutSeconds);
+            ThreadPool.QueueUserWorkItem(_ => PostActionAck(url, token, timeout, payload));
+        }
+
+        private void PostActionAck(string url, string token, int timeoutSeconds, Dictionary<string, object> payload)
+        {
             try
             {
-                var directory = Path.GetDirectoryName(actionReceiptPath);
-                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-                File.AppendAllText(actionReceiptPath, JsonConvert.SerializeObject(receipt) + Environment.NewLine);
+                using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds)))
+                using (var request = new HttpRequestMessage(HttpMethod.Post, url))
+                {
+                    request.Content = new StringContent(
+                        JsonConvert.SerializeObject(payload),
+                        Encoding.UTF8,
+                        "application/json"
+                    );
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                    }
+                    using (var response = ackClient.SendAsync(request, cancellation.Token).GetAwaiter().GetResult())
+                    {
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            PrintWarning($"KobaGenesisAgent action acknowledgement returned HTTP {(int)response.StatusCode}.");
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
-                PrintWarning($"KobaGenesisAgent could not persist an action receipt: {ex.Message}");
+                PrintWarning($"KobaGenesisAgent action acknowledgement failed: {ex.Message}");
             }
         }
 
@@ -391,7 +621,8 @@ namespace Oxide.Plugins
             if (grade == BuildingGrade.Enum.None) return false;
             var position = ActionPosition(avatar, player);
             var block = NearbyBuilding(position);
-            if (block == null || !IsAuthorizedOwner(block)) return false;
+            var target = PayloadString(item.Payload, "target", "target_piece");
+            if (block == null || !IsAuthorizedOwner(block, player, target)) return false;
             block.UpgradeToGrade(grade);
             return true;
         }
@@ -401,7 +632,8 @@ namespace Oxide.Plugins
             if (string.IsNullOrEmpty(config.ExpansionPrefab)) return false;
             var position = ActionPosition(avatar, player);
             var anchor = NearbyBuilding(position);
-            if (anchor != null && !IsAuthorizedOwner(anchor)) return false;
+            var target = PayloadString(item.Payload, "target", "target_piece");
+            if (anchor != null && !IsAuthorizedOwner(anchor, player, target)) return false;
             if (anchor == null && !config.AllowUnownedStructures) return false;
             var entity = GameManager.server.CreateEntity(
                 config.ExpansionPrefab,
@@ -414,8 +646,9 @@ namespace Oxide.Plugins
             return true;
         }
 
-        private bool ApplyCraft(Avatar avatar, BridgePlayer player, BridgeEvent item)
+        private bool ApplyCraft(Avatar avatar, BridgePlayer player, BridgeEvent item, out string placement)
         {
+            placement = "";
             var shortname = PayloadString(item.Payload, "item_shortname", "item");
             var quantity = PayloadInt(item.Payload, 1, "quantity");
             if (string.IsNullOrEmpty(shortname) || quantity < 1) return false;
@@ -426,14 +659,19 @@ namespace Oxide.Plugins
                 .OfType<StorageContainer>()
                 .Where(candidate => candidate != null && !candidate.IsDestroyed
                     && Vector3.Distance(candidate.transform.position, position) <= config.MaxActionDistance
-                    && IsAuthorizedOwner(candidate))
+                    && IsAuthorizedOwner(candidate, player))
                 .OrderBy(candidate => Vector3.Distance(candidate.transform.position, position))
                 .FirstOrDefault();
             if (container != null)
             {
-                if (container.inventory.Insert(crafted)) return true;
+                if (container.inventory.Insert(crafted))
+                {
+                    placement = "base_storage";
+                    return true;
+                }
             }
             crafted.Drop(position + Vector3.up, Vector3.zero);
+            placement = "dropped";
             return true;
         }
 
@@ -467,20 +705,30 @@ namespace Oxide.Plugins
                 var quantity = PayloadInt(item.Payload, 1, "quantity");
                 var key = ActionKey(item, aiId, target);
                 if (executedActions.Contains(key)) continue;
+                var authError = VerifyCommand(item, aiId, target, quantity);
+                if (!string.IsNullOrEmpty(authError))
+                {
+                    PrintWarning($"[KOBA AI] executor rejected {item.Kind} for {aiId}: {authError}");
+                    RecordAction(item, aiId, target, quantity, false, authError);
+                    continue;
+                }
                 BridgePlayer player;
                 bridgePlayers.TryGetValue(aiId, out player);
                 bool applied;
+                string placement = "";
                 if (item.Kind == "base_upgrade_chosen")
                 {
                     applied = ApplyBaseUpgrade(avatar, player, item);
+                    if (applied) placement = "base_core";
                 }
                 else if (item.Kind == "base_expansion_chosen")
                 {
                     applied = ApplyExpansion(avatar, player, item);
+                    if (applied) placement = "base_expansion";
                 }
                 else
                 {
-                    applied = ApplyCraft(avatar, player, item);
+                    applied = ApplyCraft(avatar, player, item, out placement);
                 }
                 if (!applied)
                 {
@@ -490,7 +738,23 @@ namespace Oxide.Plugins
                 else
                 {
                     executedActions.Add(key);
-                    RecordAction(item, aiId, target, quantity, true, "applied");
+                    var baseTier = item.Kind == "base_upgrade_chosen"
+                        ? GradeName(GradeFor(target))
+                        : "";
+                    var craftedItems = item.Kind == "craft_decided"
+                        ? new Dictionary<string, int> { [PayloadString(item.Payload, "item_shortname", "item")] = quantity }
+                        : null;
+                    RecordAction(
+                        item,
+                        aiId,
+                        target,
+                        quantity,
+                        true,
+                        "applied",
+                        baseTier,
+                        craftedItems,
+                        placement
+                    );
                     if (config.Verbose) Puts($"[KOBA AI] executor applied {item.Kind} for {aiId} target {target}");
                 }
             }

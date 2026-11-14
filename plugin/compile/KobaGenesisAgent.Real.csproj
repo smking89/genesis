@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <KobaRustTargetFramework Condition="'$(KobaRustTargetFramework)' == ''">net48</KobaRustTargetFramework>
+    <TargetFramework>$(KobaRustTargetFramework)</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>KobaGenesisAgent</AssemblyName>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>CS0169;CS0649;CS0067;CS8632</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../KobaGenesisAgent.cs" />
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(KobaRustDllDir)/Assembly-CSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="Oxide.Core">
+      <HintPath>$(KobaRustDllDir)/Oxide.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="Oxide.Ext.Rust">
+      <HintPath>$(KobaRustDllDir)/Oxide.Ext.Rust.dll</HintPath>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(KobaRustDllDir)/Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(KobaRustDllDir)/UnityEngine.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(KobaRustDllDir)/UnityEngine.CoreModule.dll</HintPath>
+    </Reference>
+    <Reference Include="Rust.Data">
+      <HintPath>$(KobaRustDllDir)/Rust.Data.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+</Project>

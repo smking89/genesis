@@ -16,7 +16,9 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
-SCHEMA_VERSION = 1
+from .migrations import CURRENT_STATE_SCHEMA_VERSION, migrate_state
+
+SCHEMA_VERSION = CURRENT_STATE_SCHEMA_VERSION
 
 
 def to_jsonable(value: Any) -> Any:
@@ -105,7 +107,4 @@ def save_state(state: dict[str, Any], path: str | Path) -> Path:
 
 def load_state(path: str | Path) -> dict[str, Any]:
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    version = int(payload.get("schema_version", 0))
-    if version != SCHEMA_VERSION:
-        raise ValueError(f"unsupported KOBA GENESIS state schema {version}")
-    return payload
+    return migrate_state(payload)

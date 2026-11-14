@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://koba.games/schemas/genesis-adapter-v1.json",
+  "title": "KOBA GENESIS adapter payload",
+  "type": "object",
+  "required": ["schema_version", "snapshot", "events"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "published_at": {"type": "string"},
+    "snapshot": {
+      "type": "object",
+      "required": ["schema_version", "generated_tick", "players", "servers"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "generated_tick": {"type": "integer"},
+        "players": {"type": "array"},
+        "servers": {"type": "array"}
+      }
+    },
+    "events": {"type": "array", "items": {"$ref": "event.schema.json"}}
+  }
+}

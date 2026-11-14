@@ -1,0 +1,24 @@
+name: koba-genesis-staging
+
+on:
+  workflow_dispatch:
+
+jobs:
+  target-server-compile:
+    runs-on: [self-hosted, koba-rust]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Compile against target Oxide/Rust assemblies
+        env:
+          KOBA_RUST_DLL_DIR: ${{ vars.KOBA_RUST_DLL_DIR }}
+        run: scripts/compile_koba_genesis_real.sh
+
+      - name: Staging service smoke
+        env:
+          KOBA_STAGING_BASE_URL: ${{ vars.KOBA_STAGING_BASE_URL }}
+          KOBA_STAGING_TOKEN: ${{ secrets.KOBA_STAGING_TOKEN }}
+        run: scripts/smoke_koba_genesis_staging.sh

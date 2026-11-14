@@ -513,6 +513,14 @@ def test_game_side_agent_source_reconciles_declared_ai() -> None:
     assert "RecordAction" in source
     assert "CommandId" in source
     assert "AllowUnownedStructures = false" in source
+    assert "CommandAuth" in source
+    assert "VerifyCommand" in source
+    assert "AllowedActionTargets" in source
+    assert "ActionReceiptMaxBytes" in source
+    assert "ActionAckUrl" in source
+    assert "ActionAckToken" in source
+    assert "QueueActionAck" in source
+    assert "PostActionAck" in source
 
 
 def test_http_adapter_posts_contract_and_token() -> None:

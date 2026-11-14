@@ -13,11 +13,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from .actions import ACTION_EVENT_KINDS, ActionLedger
 from .adapter import AdapterError, AdapterReceipt, ServerAdapter, build_snapshot, translate_event
 from .engine import GenesisEngine
 from .hardware import HostMonitor
 from .models import GenesisEvent, ServerRecord
 from .panel import render_panel
+from .scale import IdentityLeaseRegistry, ScaleCounters, prometheus_lines
+from .signing import sign_events
 from .telemetry import KobaCoreReceipt, KobaCoreTelemetrySink
 
 
@@ -35,6 +38,9 @@ class GenesisService:
         state_path: str | Path | None = None,
         kobacore: KobaCoreTelemetrySink | None = None,
         monitor: HostMonitor | None = None,
+        action_path: str | Path | None = None,
+        command_secret: str = "",
+        action_ttl_ticks: int = 12,
     ) -> None:
         self.engine = engine
         self.adapter = adapter
@@ -42,6 +48,10 @@ class GenesisService:
         self.state_path = Path(state_path) if state_path else None
         self.kobacore = kobacore
         self.monitor = monitor or HostMonitor()
+        self.actions = ActionLedger(action_path, ttl_ticks=action_ttl_ticks)
+        self.command_secret = command_secret
+        self.counters = ScaleCounters()
+        self.leases = IdentityLeaseRegistry()
         self.lock = threading.RLock()
         self.pending_events: list[GenesisEvent] = []
         self.last_receipt: AdapterReceipt | None = None
@@ -70,12 +80,16 @@ class GenesisService:
             pending = list(self.pending_events)
             self.pending_events.clear()
             report = self.engine.tick(external_events=pending)
+            for event in report.events:
+                if event.kind in ACTION_EVENT_KINDS and event.command_id:
+                    self.actions.propose(event)
             snapshot = build_snapshot(self.engine)
             events = [
                 translate_event(event)
                 for event in report.events
                 if event.visibility == "public"
             ]
+            events = sign_events(events, self.command_secret)
             # Persist the simulation before the network hop: a game bridge outage
             # must not roll back a completed world tick.
             if self.state_path is not None:
@@ -90,6 +104,23 @@ class GenesisService:
                     self.last_telemetry_error = str(exc)
                     self.last_telemetry = None
             receipt = self.adapter.publish(snapshot, events)
+            for event in report.events:
+                if event.kind in ACTION_EVENT_KINDS and event.command_id:
+                    self.actions.dispatch(event.command_id, tick=report.tick)
+            self.actions.expire(report.tick)
+            for state in self.engine.brain.states.values():
+                if state.current_status.value == "online" and state.current_server_id:
+                    self.leases.acquire(
+                        state.ai_player_id,
+                        state.current_server_id,
+                        tick=report.tick,
+                        ttl_ticks=3,
+                    )
+            self.counters.ticks += 1
+            self.counters.events += len(events)
+            self.counters.actions_proposed += sum(
+                1 for event in report.events if event.kind in ACTION_EVENT_KINDS and event.command_id
+            )
             self.last_receipt = receipt
             self.last_report = report.as_dict()
             return {
@@ -103,6 +134,8 @@ class GenesisService:
                 "learning": self.engine.learning_summary(),
                 "soft_throttle": self.engine.soft_throttle_enabled,
                 "show_ai_tag": self.engine.config.show_ai_tag,
+                "actions": self.actions.summary(),
+                "leases": self.leases.as_dict(),
                 "warning": (
                     "soft throttle enabled: automatic pool expansion is paused"
                     if self.engine.soft_throttle_enabled
@@ -133,6 +166,8 @@ class GenesisService:
                 "learning": self.engine.learning_summary(),
                 "soft_throttle": self.engine.soft_throttle_enabled,
                 "show_ai_tag": self.engine.config.show_ai_tag,
+                "actions": self.actions.summary(),
+                "leases": self.leases.as_dict(),
             }
 
     def hardware(self) -> dict[str, Any]:
@@ -256,6 +291,112 @@ class GenesisService:
                 ),
             }
 
+    def acknowledge_action(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Apply a bridge acknowledgement and reconcile the local ledger."""
+        command_id = str(body.get("command_id", "")).strip()
+        if not command_id:
+            raise ServiceError("command_id is required")
+        result = str(body.get("result", "")).strip().lower()
+        if result not in {"applied", "rejected"}:
+            raise ServiceError("result must be applied or rejected")
+        with self.lock:
+            try:
+                record = self.actions.records[command_id]
+            except KeyError as exc:
+                raise ServiceError(f"unknown command_id: {command_id}") from exc
+            if record.state.value in {"applied", "rejected", "expired", "dead_letter"}:
+                return {
+                    "ok": True,
+                    "changed": False,
+                    "action": record.as_dict(),
+                    "ledger": self.actions.summary(),
+                }
+            try:
+                tick = int(body.get("tick", self.engine.tick_number) or self.engine.tick_number)
+            except (TypeError, ValueError) as exc:
+                raise ServiceError("tick must be an integer") from exc
+            detail = str(body.get("detail", ""))
+            if result == "applied":
+                record = self.actions.applied(
+                    command_id,
+                    tick=tick,
+                    base_tier=str(body.get("base_tier", "") or ""),
+                    crafted_items={
+                        str(key): int(value)
+                        for key, value in dict(body.get("crafted_items", {}) or {}).items()
+                    },
+                    placement=str(body.get("placement", "") or ""),
+                    detail=detail,
+                )
+                self._reconcile_applied(record)
+                self.actions.persist()
+                self.counters.actions_applied += 1
+            else:
+                record = self.actions.rejected(
+                    command_id,
+                    tick=tick,
+                    reason=str(body.get("reason", "bridge_rejected") or "bridge_rejected"),
+                    detail=detail,
+                )
+                self._refund_rejected(record, tick=tick)
+                self.actions.persist()
+                self.counters.actions_rejected += 1
+            if self.state_path is not None:
+                self.engine.save(self.state_path)
+            return {
+                "ok": True,
+                "changed": True,
+                "action": record.as_dict(),
+                "ledger": self.actions.summary(),
+            }
+
+    def _reconcile_applied(self, record: Any) -> None:
+        state = self.engine.brain.states.get(record.ai_id)
+        if state is None:
+            return
+        if record.base_after and record.kind == "base_upgrade_chosen":
+            expected = record.target.rsplit(".", 1)[-1]
+            if record.base_after != expected:
+                state.base_tier = record.base_after
+                record.detail = (record.detail + "; server_base_tier_reconciled").strip(";")
+        for item, quantity in record.crafted_items.items():
+            if quantity > 0:
+                state.inventory[item] = max(int(state.inventory.get(item, 0)), quantity)
+
+    def _refund_rejected(self, record: Any, *, tick: int) -> None:
+        state = self.engine.brain.states.get(record.ai_id)
+        if state is None:
+            return
+        multiplier = record.quantity if record.kind in {"gear_crafted", "craft_decided"} else 1
+        for resource, amount in record.costs.items():
+            state.resources[resource] = (
+                float(state.resources.get(resource, 0.0)) + float(amount) * multiplier
+            )
+        if record.kind == "base_upgrade_chosen":
+            target = record.target.rsplit(".", 1)[-1]
+            if state.base_tier == target and state.last_upgrade_tick == record.tick:
+                state.base_tier = record.base_before or "twig"
+                path = tuple(record.upgrade_path)
+                if path and state.base_upgrade_order[-len(path):] == path:
+                    state.base_upgrade_order = state.base_upgrade_order[: -len(path)]
+                record.detail = (record.detail + "; base_rollback").strip(";")
+        elif record.kind in {"gear_crafted", "craft_decided"}:
+            item = record.target
+            if state.last_craft_tick == record.tick and state.inventory.get(item, 0) >= record.quantity:
+                state.inventory[item] -= record.quantity
+                if state.inventory[item] <= 0:
+                    state.inventory.pop(item, None)
+                record.detail = (record.detail + "; craft_rollback").strip(";")
+
+    def metrics(self) -> str:
+        with self.lock:
+            lines = prometheus_lines(
+                counters=self.counters.as_dict(),
+                action_states=self.actions.summary()["states"],
+                hardware=self.hardware(),
+            )
+            return "\n".join(lines) + "\n"
+
     def heartbeat(
         self,
         server_id: str,
@@ -323,6 +464,9 @@ class GenesisService:
             "adapter": self.last_receipt.as_dict() if self.last_receipt else None,
             "kobacore": self.last_telemetry.as_dict() if self.last_telemetry else None,
             "kobacore_error": self.last_telemetry_error,
+            "actions": self.actions.summary(),
+            "counters": self.counters.as_dict(),
+            "leases": self.leases.as_dict(),
         }
 
 
@@ -376,6 +520,15 @@ def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
                 self._json(200, service.health())
                 return
             if not self._authorized():
+                return
+            if parsed.path == "/metrics":
+                self._send(200, service.metrics().encode("utf-8"), "text/plain; version=0.0.4; charset=utf-8")
+                return
+            if parsed.path == "/v1/actions":
+                self._json(200, {"actions": service.actions.summary(), "records": [record.as_dict() for record in service.actions.records.values()]})
+                return
+            if parsed.path == "/v1/leases":
+                self._json(200, service.leases.as_dict())
                 return
             if parsed.path == "/v1/servers":
                 rows = service.server_rows()
@@ -460,6 +613,9 @@ def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
                         command_id=str(body.get("command_id", payload.get("command_id", ""))),
                     )
                     self._json(200, service.ingest(event))
+                    return
+                if parsed.path == "/v1/action/ack":
+                    self._json(200, service.acknowledge_action(self._body()))
                     return
                 if parsed.path == "/v1/heartbeat":
                     body = self._body()

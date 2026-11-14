@@ -1,0 +1,26 @@
+[Unit]
+Description=KOBA GENESIS simulation service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=koba
+WorkingDirectory=/opt/koba-genesis
+EnvironmentFile=-/etc/koba-genesis.env
+ExecStart=/opt/koba-genesis/.venv/bin/python -m koba_genesis serve \
+  --host 127.0.0.1 \
+  --port 8787 \
+  --state /var/lib/koba-genesis/state.json \
+  --actions /var/lib/koba-genesis/actions.json \
+  --adapter-out /var/lib/koba-genesis/adapter.json \
+  --kobacore-inbox /var/lib/koba-genesis/kobacore-inbox
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/koba-genesis
+
+[Install]
+WantedBy=multi-user.target

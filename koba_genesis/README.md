@@ -295,7 +295,7 @@ This makes replays, regression tests and incident investigation possible.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_koba_genesis.py
+.venv/bin/python -m pytest -q tests/test_koba_genesis.py tests/test_koba_hardening.py
 ```
 
 The suite covers scheduling, optional caps, dynamic pool expansion, deterministic migration, friendship and
@@ -310,6 +310,16 @@ strengthened demo and the boost panel.
 
 See [`docs/koba-genesis-code-review.md`](../docs/koba-genesis-code-review.md) for
 the code-review findings and residual risks.
+
+## Hardening layer
+
+The `actions`, `authorization`, `signing`, `construction`, `conformance`,
+`migrations` and `scale` modules add a durable action lifecycle, fail-closed
+owner/team policy, HMAC command envelopes, a pure construction-plan generator,
+versioned contract checks and retention/lease helpers. The service exposes
+`/v1/actions`, `/v1/action/ack` and `/metrics`; set `KOBA_COMMAND_SECRET` to sign
+action envelopes. See [`docs/koba-genesis-operations.md`](../docs/koba-genesis-operations.md)
+for the bridge acknowledgement and staging-verification workflow.
 
 ## Deliberate next adapters
 

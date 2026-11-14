@@ -50,6 +50,7 @@ class ResourceAction:
     quantity: int = 1
     reason: str = ""
     upgrade_path: tuple[str, ...] = ()
+    base_before: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -60,6 +61,7 @@ class ResourceAction:
             "quantity": self.quantity,
             "reason": self.reason,
             "upgrade_path": list(self.upgrade_path),
+            "base_before": self.base_before,
         }
 
 
@@ -142,6 +144,7 @@ class AutonomyPlanner:
                 dict(costs),
                 reason="defensive_core_upgrade" if defensive else "core_upgrade",
                 upgrade_path=path,
+                base_before=current,
             )
         if defensive and state.door_tier in {"wood", "metal"}:
             target_door = "metal" if state.door_tier == "wood" else "garage"
@@ -336,6 +339,7 @@ class AutonomyPlanner:
                 "costs": dict(action.costs),
                 "reason": action.reason,
                 "upgrade_path": list(action.upgrade_path),
+                "base_before": action.base_before,
                 "command_id": command_id,
             }
         elif action.kind == "base_expansion":
