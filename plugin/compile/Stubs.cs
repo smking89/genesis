@@ -20,6 +20,15 @@ namespace Newtonsoft.Json
         }
 
         public string PropertyName { get; }
+
+        public ObjectCreationHandling ObjectCreationHandling { get; set; }
+    }
+
+    public enum ObjectCreationHandling
+    {
+        Auto,
+        Reuse,
+        Replace,
     }
 
     public sealed class JsonException : Exception
@@ -433,6 +442,37 @@ namespace Oxide.Plugins
         }
     }
 
+    public struct OBB
+    {
+    }
+
+    public class MonumentInfo
+    {
+        public bool IsSafeZone;
+        public bool InBounds;
+
+        public bool IsInBounds(Vector3 position) => InBounds;
+    }
+
+    public class TerrainPath
+    {
+        public List<MonumentInfo> Monuments = new List<MonumentInfo>();
+    }
+
+    public static class TerrainMeta
+    {
+        public static TerrainPath Path { get; } = new TerrainPath();
+    }
+
+    public class TriggerSafeZone
+    {
+        public static List<TriggerSafeZone> allSafeZones = new List<TriggerSafeZone>();
+        public static Func<OBB, bool, bool> BoundsCheck;
+
+        public static bool IsBoundsInsideSafeZone(OBB bounds, bool checkCombatZones)
+            => BoundsCheck != null && BoundsCheck(bounds, checkCombatZones);
+    }
+
     public class BaseEntity : BaseNetworkable
     {
         public static Func<BaseEntity, Vector3, Vector3, bool> VisibilityCheck;
@@ -442,6 +482,8 @@ namespace Oxide.Plugins
         public bool SafeZone { get; set; }
 
         public bool InSafeZone() => SafeZone;
+
+        public OBB WorldSpaceBounds() => default;
 
         public bool IsVisible(Vector3 origin, Vector3 position, float maxDistance)
             => VisibilityCheck == null || VisibilityCheck(this, origin, position);
@@ -630,6 +672,7 @@ namespace Oxide.Plugins
     {
         public int capacity = 30;
         public int contents;
+        public ItemDefinition ammoType;
     }
 
     public class BaseProjectile : AttackEntity
@@ -800,6 +843,7 @@ namespace Oxide.Plugins
     public class ItemDefinition
     {
         public int itemid;
+        public string shortname;
     }
 
     public class Item
@@ -830,6 +874,8 @@ namespace Oxide.Plugins
         public List<Item> items { get; } = new List<Item>();
         public List<Item> itemList => items;
         public int capacity = int.MaxValue;
+
+        public void Clear() => items.Clear();
 
         public bool Insert(Item item)
         {

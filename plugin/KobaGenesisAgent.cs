@@ -1,3 +1,4 @@
+// Reference: System.Net.Http
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -38,13 +39,14 @@ namespace Oxide.Plugins
             [JsonProperty("Enabled")] public bool Enabled = false;
             [JsonProperty("Snapshot file")] public string SnapshotFile = "KobaGenesis/adapter.json";
             [JsonProperty("Server id")] public string ServerId = "na-main";
-            [JsonProperty("Avatar prefab")] public string Prefab = "assets/prefabs/npc/scientist/scientist.prefab";
+            [JsonProperty("Avatar prefab")] public string Prefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_full_any.prefab";
             [JsonProperty("Spawn x")] public float SpawnX = 0f;
             [JsonProperty("Spawn y")] public float SpawnY = 1f;
             [JsonProperty("Spawn z")] public float SpawnZ = 0f;
             [JsonProperty("Spawn radius")] public float SpawnRadius = 40f;
             [JsonProperty("Spawn on beach")] public bool SpawnOnBeach = true;
-            [JsonProperty("Starter items")] public List<string> StarterItems = new List<string> { "rock", "torch" };
+            [JsonProperty("Starter items", ObjectCreationHandling = ObjectCreationHandling.Replace)] public List<string> StarterItems = new List<string> { "rock", "torch" };
+            [JsonProperty("Starter ammo", ObjectCreationHandling = ObjectCreationHandling.Replace)] public Dictionary<string, int> StarterAmmo = new Dictionary<string, int> { ["ammo.rifle"] = 60 };
             [JsonProperty("Respawn seconds")] public float RespawnSeconds = 5f;
             [JsonProperty("Combat enabled")] public bool CombatEnabled = true;
             [JsonProperty("Combat range")] public float CombatRange = 3f;
@@ -54,6 +56,7 @@ namespace Oxide.Plugins
             [JsonProperty("Require line of sight")] public bool RequireLineOfSight = true;
             [JsonProperty("Line of sight cache seconds")] public float LosCacheSeconds = 0.75f;
             [JsonProperty("Guard safezones")] public bool GuardSafezones = true;
+            [JsonProperty("Guard monument zones")] public bool GuardMonumentZones = true;
             [JsonProperty("Use navmesh")] public bool UseNavmesh = true;
             [JsonProperty("Navmesh speed fraction")] public float NavmeshSpeedFraction = 1f;
             [JsonProperty("Raid window")] public string RaidWindow = "";
@@ -204,11 +207,12 @@ namespace Oxide.Plugins
             }
             if (string.IsNullOrEmpty(config.SnapshotFile)) config.SnapshotFile = "KobaGenesis/adapter.json";
             if (string.IsNullOrEmpty(config.ServerId)) config.ServerId = "na-main";
-            if (string.IsNullOrEmpty(config.Prefab)) config.Prefab = "assets/prefabs/npc/scientist/scientist.prefab";
+            if (string.IsNullOrEmpty(config.Prefab)) config.Prefab = "assets/rust.ai/agents/npcplayer/humannpc/scientist/scientistnpc_full_any.prefab";
             if (string.IsNullOrEmpty(config.ChatPrefix)) config.ChatPrefix = "[AI] ";
             if (config.MaxAvatars < 1) config.MaxAvatars = 1;
             if (config.SpawnRadius < 4f) config.SpawnRadius = 4f;
             if (config.StarterItems == null) config.StarterItems = new List<string> { "rock", "torch" };
+            if (config.StarterAmmo == null) config.StarterAmmo = new Dictionary<string, int>();
             if (config.RespawnSeconds < 0f) config.RespawnSeconds = 0f;
             if (config.CombatRange < 1f) config.CombatRange = 1f;
             if (config.AggroRange < config.CombatRange) config.AggroRange = config.CombatRange;
@@ -431,7 +435,7 @@ namespace Oxide.Plugins
                 var attacker = avatar?.Entity as BasePlayer;
                 if (attacker == null || attacker.IsDestroyed || attacker.IsDead()) continue;
                 if (IsSpawnProtected(avatar)) continue;
-                if (config.GuardSafezones && attacker.InSafeZone()) continue;
+                if (InGuardedZone(attacker)) continue;
                 if (config.RespectBuildingPrivilege && attacker.IsBuildingBlocked()) continue;
                 if (config.BlockNoRespawnZones && attacker.InNoRespawnZone()) continue;
                 var target = FindCombatTarget(attacker, avatar, avatarEntities, now);
@@ -463,7 +467,7 @@ namespace Oxide.Plugins
                 avatar.Target = CombatMoveTarget(avatar, attacker, target, distance);
 
                 if (distance > config.CombatRange || now < avatar.NextAttackUtc) continue;
-                if (config.GuardSafezones && (attacker.InSafeZone() || target.InSafeZone())) continue;
+                if (InGuardedZone(attacker) || InGuardedZone(target)) continue;
                 if (config.RespectBuildingPrivilege && (attacker.IsBuildingBlocked() || target.IsBuildingBlocked())) continue;
                 if (config.BlockNoRespawnZones && (attacker.InNoRespawnZone() || target.InNoRespawnZone())) continue;
                 if (config.RequireLineOfSight && !HasCachedLineOfSight(avatar, attacker, target, now))
@@ -523,7 +527,7 @@ namespace Oxide.Plugins
                 || candidate.IsDead() || !candidate.IsConnected
                 || avatarEntities.Contains(candidate)) return false;
             if (candidate.userID == 0) return false;
-            if (config.GuardSafezones && candidate.InSafeZone()) return false;
+            if (InGuardedZone(candidate)) return false;
             if (config.RespectBuildingPrivilege && candidate.IsBuildingBlocked()) return false;
             if (config.BlockNoRespawnZones && candidate.InNoRespawnZone()) return false;
             if (IsFriendly(attacker, avatar, candidate)) return false;
@@ -735,6 +739,28 @@ namespace Oxide.Plugins
                 : now >= start || now <= end;
         }
 
+        private bool InGuardedZone(BasePlayer player)
+        {
+            if (player == null) return false;
+            if (config.GuardSafezones && player.InSafeZone()) return true;
+            if (!config.GuardMonumentZones) return false;
+
+            List<MonumentInfo> monuments = TerrainMeta.Path?.Monuments;
+            if (monuments != null)
+            {
+                var position = player.transform.position;
+                foreach (var monument in monuments)
+                {
+                    if (monument != null && monument.IsSafeZone && monument.IsInBounds(position)) return true;
+                }
+            }
+
+            // Check the whole avatar OBB, not only its center, so edge overlap is not a free hit.
+            return TriggerSafeZone.allSafeZones != null
+                && TriggerSafeZone.allSafeZones.Count > 0
+                && TriggerSafeZone.IsBoundsInsideSafeZone(player.WorldSpaceBounds(), true);
+        }
+
         private string AttackWithWeapon(BasePlayer attacker, BasePlayer target)
         {
             var item = attacker.GetActiveItem();
@@ -762,11 +788,26 @@ namespace Oxide.Plugins
             if (projectile != null && projectile.CanAiAttack())
             {
                 AimAt(attacker, target);
-                if (projectile.primaryMagazine != null && projectile.primaryMagazine.contents <= 0) projectile.ServerReload();
+                if (projectile.primaryMagazine != null && projectile.primaryMagazine.contents <= 0)
+                {
+                    EnsureAmmo(attacker, projectile);
+                    projectile.ServerReload();
+                }
                 projectile.ServerUse(HeldEntityServerUseParams.Default);
                 return name;
             }
             return null;
+        }
+
+        private void EnsureAmmo(BasePlayer attacker, BaseProjectile projectile)
+        {
+            var ammoType = projectile?.primaryMagazine?.ammoType;
+            if (ammoType == null || attacker?.inventory == null) return;
+            if (attacker.inventory.GetAmount(ammoType.itemid) > 0) return;
+            var amount = 0;
+            if (config.StarterAmmo == null || !config.StarterAmmo.TryGetValue(ammoType.shortname ?? "", out amount) || amount <= 0) return;
+            var ammo = ItemManager.CreateByName(ammoType.shortname, amount);
+            if (ammo != null) attacker.inventory.GiveItem(ammo, attacker.inventory.containerMain);
         }
 
         private static HitInfo BuildMeleeHit(BasePlayer attacker, BasePlayer target, HeldEntity held)
@@ -950,6 +991,8 @@ namespace Oxide.Plugins
             if (belt == null) return;
             // Remove any prefab/NPC loadout so the AI starts with only the configured starter kit.
             player.inventory.Strip();
+            player.inventory.containerBelt?.Clear();
+            player.inventory.containerMain?.Clear();
             Item first = null;
             foreach (var shortname in config.StarterItems ?? new List<string>())
             {
@@ -967,6 +1010,21 @@ namespace Oxide.Plugins
                 else if (first == null)
                 {
                     first = item;
+                }
+            }
+            foreach (var ammo in config.StarterAmmo ?? new Dictionary<string, int>())
+            {
+                if (string.IsNullOrEmpty(ammo.Key) || ammo.Value <= 0) continue;
+                var item = ItemManager.CreateByName(ammo.Key, ammo.Value);
+                if (item == null)
+                {
+                    PrintWarning($"KobaGenesisAgent could not create starter ammo {ammo.Key}.");
+                    continue;
+                }
+                if (!player.inventory.GiveItem(item, player.inventory.containerMain)
+                    && !player.inventory.GiveItem(item, belt))
+                {
+                    PrintWarning($"KobaGenesisAgent could not place starter ammo {ammo.Key}.");
                 }
             }
             if (first != null) player.UpdateActiveItem(first.uid);

@@ -30,6 +30,7 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
      "Spawn radius": 40,
     "Spawn on beach": true,
     "Starter items": ["rock", "torch"],
+    "Starter ammo": {"ammo.rifle": 60},
      "Respawn seconds": 5,
      "Combat enabled": true,
      "Combat range": 3,
@@ -39,6 +40,7 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
      "Require line of sight": true,
      "Line of sight cache seconds": 0.75,
      "Guard safezones": true,
+    "Guard monument zones": true,
      "Use navmesh": true,
      "Navmesh speed fraction": 1,
      "Retreat distance": 2,
@@ -93,6 +95,9 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
 - Clears any prefab/NPC loadout, then gives each newly spawned AI only the
   starter belt loadout `rock` and `torch`, just like a fresh player. Configure
   `Starter items` to change it; keep the default for vanilla-style starts.
+  `Starter ammo` maps ammo shortnames to quantities placed in the main inventory
+  (for example `{"ammo.rifle": 60}`), so an equipped firearm can reload without
+  an operator restock.
 - Detects killed or destroyed AI avatars, waits `Respawn seconds` (default 5),
   then respawns them at the beach with the same starter kit. A one-second
   respawn timer runs independently of snapshot writes.
@@ -105,18 +110,21 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
   missing navigator falls back to the legacy direct move.
 - Attacks with the equipped active item: melee weapons use
   `BaseMelee.DoAttackShared`/`HitInfo`, ranged weapons use `BaseProjectile.ServerUse`,
-  and an empty magazine is reloaded before firing. This preserves real weapon
-  damage, durability, hit effects and sounds; `Combat damage` remains the legacy
-  fallback only for the reported payload.
+  and an empty magazine is reloaded from `Starter ammo` before firing. This
+  preserves real weapon damage, durability, hit effects and sounds; `Combat damage`
+  remains the legacy fallback only for the reported payload.
 - With `Require line of sight` enabled (the default), `BaseEntity.IsVisible` uses
   a world/construction layer mask and the result is cached per AI for
   `Line of sight cache seconds`, so 32+ avatars do not raycast every target every
   second.
 - With `Guard safezones` enabled (the default), AI neither attack from a safezone
-  nor target players standing in one. `Raid window` (UTC `HH:mm-HH:mm`),
-  `PvE only`, `Respect building privilege`, `Block no-respawn zones` and
-  `Spawn protection seconds` add raid-window, PvE, TC/building, monument and
-  spawn-protection guards. `Respect teams` prevents same-team friendly fire.
+  nor target players standing in one. `Guard monument zones` additionally checks
+  each safezone `MonumentInfo.IsInBounds` and the avatar's `WorldSpaceBounds`
+  against `TriggerSafeZone` volumes, so edge overlap is not a free hit.
+  `Raid window` (UTC `HH:mm-HH:mm`), `PvE only`, `Respect building privilege`,
+  `Block no-respawn zones` and `Spawn protection seconds` add raid-window, PvE,
+  TC/building, monument and spawn-protection guards. `Respect teams` prevents
+  same-team friendly fire.
 - Reports `ai_died`, `ai_killed_human` and `ai_damaged_human` events to
   `Genesis event URL` with AI/victim ids, killer weapon, damage, assists, loot
   item count, fight duration and death position. The event token falls back to

@@ -38,6 +38,9 @@
     <Reference Include="Rust.Data">
       <HintPath>$(KobaRustDllDir)/Rust.Data.dll</HintPath>
     </Reference>
+    <Reference Include="Rust.Global">
+      <HintPath>$(KobaRustDllDir)/Rust.Global.dll</HintPath>
+    </Reference>
     <Reference Include="Facepunch.UnityEngine">
       <HintPath>$(KobaRustDllDir)/Facepunch.UnityEngine.dll</HintPath>
     </Reference>

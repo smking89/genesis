@@ -374,6 +374,11 @@ internal static class ExecutorTests
         Check("AI does not attack inside a no-respawn monument zone", victim.health == 40f);
 
         victim.NoRespawnZone = false;
+        Oxide.Plugins.TerrainMeta.Path.Monuments.Add(new MonumentInfo { IsSafeZone = true, InBounds = true });
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI does not attack inside a monument safezone", victim.health == 40f);
+        Oxide.Plugins.TerrainMeta.Path.Monuments.Clear();
+
         InvokePrivate(agent, "CombatAvatars");
         Check("AI attacks once line of sight and safezone allow it", victim.health < 40f);
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
@@ -433,6 +438,8 @@ internal static class ExecutorTests
         var avatar = avatars["ai:projectile"];
         var attacker = (BasePlayer)Get(avatar, "Entity");
         var projectile = attacker.inventory.containerBelt.items[0].GetHeldEntity() as BaseProjectile;
+        if (projectile?.primaryMagazine != null) projectile.primaryMagazine.contents = 0;
+        var starterAmmo = attacker.inventory.containerMain.items.Count;
         var victim = new BasePlayer
         {
             userID = 76561198000000004UL,
@@ -445,6 +452,7 @@ internal static class ExecutorTests
         BasePlayer.activePlayerList = new BasePlayer[] { victim };
 
         InvokePrivate(agent, "CombatAvatars");
+        Check("AI receives starter ammo", starterAmmo > 0);
         Check("AI fires an equipped projectile", projectile != null && projectile.ShotsFired > 0);
         Check("AI reloads an empty equipped projectile", projectile != null && projectile.ReloadCount > 0);
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
@@ -562,6 +570,14 @@ internal static class ExecutorTests
         Check("AI does not attack a same-team human", victim.health == 100f);
         attacker.currentTeam = 0UL;
         victim.currentTeam = 0UL;
+
+        Oxide.Plugins.TerrainMeta.Path.Monuments.Clear();
+        TriggerSafeZone.allSafeZones.Add(new TriggerSafeZone());
+        TriggerSafeZone.BoundsCheck = (bounds, combat) => true;
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI respects a safezone OBB edge overlap", victim.health == 100f);
+        TriggerSafeZone.allSafeZones.Clear();
+        TriggerSafeZone.BoundsCheck = null;
 
         Set(config, "LeashRange", 2f);
         victim.transform.position = attacker.transform.position + new Vector3(5f, 0f, 0f);

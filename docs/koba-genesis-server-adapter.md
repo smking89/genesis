@@ -156,7 +156,9 @@ identity stays in `queued_roster` while its schedule is active.
 New declared-AI avatars spawn at the server's vanilla beach spawn point
 (`ServerMgr.FindSpawnPoint`, with `SpawnHandler.GetSpawnPoint` as fallback) when
 `Spawn on beach` is enabled. The executor clears the prefab/NPC loadout and then
-places only `rock` and `torch` in the AI's belt, matching a fresh Rust player. Set the prefab to a player-derived NPC
+places the configured `Starter items` (`rock` and `torch` by default) in the AI's belt, matching a fresh Rust player.
+`Starter ammo` maps ammo shortnames to quantities placed in the main inventory, so an equipped firearm can reload.
+Set the prefab to a player-derived NPC
 such as the default scientist; an entity without a `PlayerInventory` is rejected
 rather than spawned in the wrong biome. Operator-configured `Spawn x/y/z` is
 only a legacy/custom-map fallback when beach spawning is disabled.
@@ -179,7 +181,8 @@ Attacks use the equipped active item rather than a synthetic blunt hit. Melee
 weapons (rock, torch) build a real `HitInfo` and call `BaseMelee.DoAttackShared`,
 so weapon damage, condition wear, hit effects and sounds follow the server's
 normal path. Ranged weapons call `BaseProjectile.ServerUse` after aiming the
-avatar's eyes; an empty `primaryMagazine` triggers `ServerReload` first. This
+avatar's eyes; an empty `primaryMagazine` triggers `Starter ammo` replenishment when
+configured, then `ServerReload`. This
 keeps future guns on the real ammo, reload, durability and projectile path. The
 AI remains a killable `BasePlayer` avatar.
 
@@ -189,7 +192,10 @@ not every player entity. Results are cached per avatar for
 `Line of sight cache seconds` and raycasts are throttled, so a 32+ avatar fight
 does not raycast every target every second. `Guard safezones` (default true)
 checks `BaseEntity.InSafeZone()` on both the attacker and target and skips
-acquisition and damage while either is inside a safezone.
+acquisition and damage while either is inside a safezone. `Guard monument zones`
+(default true) tightens that check with exact `MonumentInfo.IsInBounds` volume
+tests and an avatar `WorldSpaceBounds`/`TriggerSafeZone` OBB overlap test, so a
+target cannot stand half inside a monument trigger and still be attacked.
 
 Additional operator guards are opt-in/configurable: `Raid window` accepts a UTC
 `HH:mm-HH:mm` window (empty means always open), `PvE only` disables AI attacks,
