@@ -28,7 +28,7 @@ jobs:
 
       - name: Open update issue
         if: steps.digest.outputs.pinned != steps.digest.outputs.current
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const title = 'Update pinned actionlint digest';
