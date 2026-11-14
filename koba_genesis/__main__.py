@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("state", type=Path)
     inspect.add_argument("--config", type=Path, help="world JSON configuration")
     inspect.add_argument("--json", action="store_true")
-    serve = sub.add_parser("serve", help="run the adapter service and boost panel")
+    serve = sub.add_parser("serve", help="run the adapter service and operations dashboard")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8787)
     serve.add_argument("--token", default="", help="operator token; generated when empty")

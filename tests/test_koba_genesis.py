@@ -386,6 +386,9 @@ def test_boost_service_auth_and_panel() -> None:
     assert "CPU" in panel
     assert "max_ai_players === null" in panel
     assert "show_ai_tag" in panel
+    assert "#f80801" in panel
+    assert 'data-view="npcs"' in panel
+    assert "brand-mark" in panel
 
 
 def test_kobacore_batch_publishes_only_public_events(tmp_path: Path) -> None:

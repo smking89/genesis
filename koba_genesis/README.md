@@ -47,7 +47,7 @@ to the configured boost demand (275 identities for the four defaults).
 | Operator service | `service.py` | authenticated tick/boost/event routes and a dependency-free HTTP server |
 | KobaCore telemetry | `telemetry.py`, `plugin/KobaGenesisBridge.cs` | atomic public-event batches for `KobaCore.PublishLiveEvent` |
 | Game-side avatars | `plugin/KobaGenesisAgent.cs` | declared-AI snapshot reconciliation into native NPC avatars |
-| Boost panel | `panel.py` | staff-only browser panel for per-server boost levels |
+| Operations dashboard | `panel.py` | staff-only overview, servers, health, stats and NPC roster |
 | Configuration | `config.py`, `config/default_world.json` | schedules, servers, boost caps, profile ranges and chat styles |
 | Persistence | `store.py` | typed JSON state, atomic writes, schema version |
 
@@ -68,7 +68,7 @@ GenesisService
 ├── GenesisEngine       one tick + full state snapshot
 ├── ServerAdapter       local JSON file or HTTP game-bridge publish
 ├── KobaCoreTelemetry    atomic public-event inbox batches
-└── Boost panel         authenticated /v1/boost route and /panel page
+└── Operations dashboard  authenticated /v1/boost route and /panel page
 ```
 
 Every tick returns a `TickReport` containing typed `GenesisEvent` records. The
@@ -77,7 +77,7 @@ events to JSONL. This is the integration seam for `KobaCore.PublishLiveEvent`:
 the adapter publishes declared-AI snapshots and translated world events; internal
 control identifiers stay out of game clients and server-owner panels.
 
-## Run the service and panel
+## Run the service and dashboard
 
 ```bash
 .venv/bin/python -m koba_genesis serve \
@@ -87,12 +87,14 @@ control identifiers stay out of game clients and server-owner panels.
 ```
 
 The command prints an operator token (or use `--token`). Open
-`http://127.0.0.1:8787/panel`, paste the token and change a server's boost level.
+`http://127.0.0.1:8787/panel`, paste the token, and use the overview, server,
+health, stats and NPC views. The bottom action bar exposes a quick tick, soft
+throttle and refresh control.
 The token is required for every mutation and for state reads; `/health` is public.
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
-| `GET /panel` | no | boost-control page |
+| `GET /panel` | no | operations dashboard |
 | `GET /health` | no | service health |
 | `GET /v1/servers` | yes | server rows, targets and host hardware |
 | `GET /v1/state` | yes | summary, society state, hardware and recent events |
@@ -152,9 +154,9 @@ falls back to `/proc` when `psutil` is unavailable. Heartbeats may add `fps` and
 | `warning` | CPU > 75%, RAM > 80%, or server FPS < 30 |
 | `critical` | CPU > 90%, RAM > 90%, or server FPS < 15 |
 
-The top of `/panel` renders live meters and a non-blocking warning banner. The
-panel never refuses a manual boost because of hardware pressure; it tells the
-operator before they raise it.
+The `/panel` health view renders live meters and a non-blocking warning banner.
+The dashboard never refuses a manual boost because of hardware pressure; it tells
+the operator before they raise it.
 
 ## Human priority, capacity and queues
 
@@ -220,8 +222,8 @@ persistent learners live on `NetworkBrain` and survive save/load:
   scored by observed durability, and a builder with raid evidence follows the
   best-performing upgrade sequence instead of a fixed order.
 
-The `/panel` learning banner shows observed username samples, encounter count and
-the current best base sequence. The same summary is available in `/v1/servers`,
+The `/panel` stats view shows observed username samples, encounter count and the
+current best base sequence. The same summary is available in `/v1/servers`,
 `/v1/state` and `engine.learning_summary()`.
 
 ## Resource-owned base and gear decisions

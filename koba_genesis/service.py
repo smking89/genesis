@@ -1,4 +1,4 @@
-"""HTTP service and staff boost panel for KOBA GENESIS."""
+"""HTTP service and staff operations dashboard for KOBA GENESIS."""
 
 from __future__ import annotations
 
