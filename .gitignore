@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+output/
+plugin/compile/bin/
+plugin/compile/obj/
+.DS_Store

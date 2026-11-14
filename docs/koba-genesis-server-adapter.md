@@ -1,0 +1,238 @@
+# KOBA GENESIS — server adapter contract
+
+The adapter is the boundary between the GENESIS simulation and a game server. It
+publishes a **declared-AI snapshot** plus translated world events. It does not
+create platform accounts, fabricate SteamIDs, or connect clients on the player's
+behalf.
+
+## Transports
+
+| Transport | Use |
+| --- | --- |
+| `local` | development and tests; writes `output/genesis_service/adapter.json` |
+| `http` | game-side bridge; `POST {endpoint}/v1/adapter/publish` |
+
+The bridge receives one JSON document:
+
+```json
+{
+  "schema_version": 1,
+  "published_at": "2026-11-13T22:34:07+00:00",
+  "snapshot": {
+    "schema_version": 1,
+    "generated_tick": 24,
+    "show_ai_tag": false,
+    "servers": [
+      {
+        "id": "na-main",
+        "name": "Aethelgard Public",
+        "region": "NA",
+        "boost_level": 4,
+        "min_ai_players": 75,
+        "max_ai_players": null,
+        "target_ai_players": 150,
+        "real_player_count": 64,
+        "human_online_count": 64,
+        "server_max_slots": 70,
+        "online_ai": 3,
+        "queued_ai": 0,
+        "queue_depth": 0,
+        "fps": 48.5,
+        "entity_count": 18240,
+        "active_roster": [],
+        "queued_roster": []
+      }
+    ],
+    "players": [
+      {
+        "ai_player_id": "ai:004",
+        "koba_id": "koba:ai:004",
+        "koba_username": "Vesna01",
+        "server_id": "na-main",
+        "status": "online",
+        "activity": "building",
+        "display_name": "Vesna01",
+        "clan": "Kestrel",
+        "family_name": "Vesna",
+        "faction": "Aethelgard Stewards",
+        "faction_id": "aethelgard",
+        "belief_id": "stewardship",
+        "mood": "calm",
+        "mood_intensity": 0.1,
+        "has_base": true,
+        "base_position": [112.5, 8.0, -44.2],
+        "base_tier": "wood",
+        "honeycomb_count": 4,
+        "door_tier": "metal",
+        "resources": {"wood": 320.0, "stone": 180.0},
+        "inventory": {"ammo.rifle": 64},
+        "declared_ai": true,
+        "platform_account_id": null
+      }
+    ],
+    "society": {
+      "civilizations": 2,
+      "npcs": 13,
+      "markets": 3
+    }
+  },
+  "events": [
+    {
+      "kind": "cinematic",
+      "source_kind": "story_arc",
+      "tick": 24,
+      "zone_id": "obsidian_capital",
+      "visibility": "public",
+      "command_id": "",
+      "payload": {"kind": "war_escalation"}
+    }
+  ]
+}
+```
+
+`players` is a full current-state list, not a connect/disconnect delta. A bridge
+can reconcile it against its own entity roster. `platform_account_id` is null until
+an authorised presence adapter populates it.
+
+`show_ai_tag` is the operator's public-chat labelling preference. It defaults to
+`false`; the game bridge must then omit the configured `[AI]` prefix from public
+chat. Declared-AI status, roster flags and telemetry remain unchanged so the
+entity is still disclosed to operators and KobaCore consumers.
+
+## Game-side responsibilities
+
+1. Expose `POST /v1/adapter/publish` and validate the bearer token.
+2. Reconcile the declared-AI snapshot with server-side entities.
+3. Apply only platform-permitted AI/NPC behaviours.
+4. Report real population back to GENESIS:
+
+```http
+POST /v1/heartbeat
+Authorization: Bearer <operator-token>
+Content-Type: application/json
+
+{"server_id": "na-main", "human_online_count": 64, "server_max_slots": 70, "fps": 48.5, "entity_count": 18240}
+```
+
+`human_online_count` is preferred; `real_player_count` remains accepted for
+older bridges. The service immediately yields one AI per excess human, then
+promotes queued AIs if capacity remains. `POST /v1/event` with `human_joined`
+does the same when it carries `human_online_count` and optionally
+`server_max_slots`.
+
+Graceful departures are bridge-visible: a base-owning AI emits
+`player_returning_to_base` with `base_x`, `base_y`, `base_z` and a deadline, then
+`player_left` after the bridge reports `returned_to_base` or the timeout expires.
+A baseless AI emits `player_left` immediately after `logging_off_in_place`. The
+identity stays in `queued_roster` while its schedule is active.
+
+5. Do not trust client-supplied `declared_ai`, boost levels or event payloads.
+   Those are server-operator values.
+
+## Event vocabulary
+
+| Source event | Game event | Suggested handling |
+| --- | --- | --- |
+| `story_arc` | `cinematic` | non-intrusive cue, broadcast, sky/audio |
+| `war` / `truce` | `world_state` | HUD, announcement, faction state |
+| `ritual` | `ambient` | ritual marker/audio at the zone |
+| `quest` | `quest` | offer to eligible players |
+| `crime` / `crime_punished` | `world_event` | guard response, notice |
+| `caravan_ambushed` | `world_event` | spawn ambush marker / loot |
+| `caravan_arrived` | `economy` | update market stock |
+| `birth` / `death` | `population` | population ledger |
+| `regime_change` | `government` | law/leader display |
+| `chat` | `chat` | only if the bridge accepts disclosed AI chat |
+| `player_returning_to_base` | `player_returning_to_base` | walk the declared AI to its base, then confirm |
+| `player_left` | `player_left` | despawn or sleep the declared AI entity |
+| `queue_promoted` | `player_joined` | spawn a formerly queued declared AI |
+| `base_upgrade_chosen` | `base_upgrade_chosen` | upgrade only the paid core/door target; validate building privilege |
+| `base_expansion_chosen` | `base_expansion_chosen` | place only the paid honeycomb/outer-wall piece |
+| `gear_crafted` | `craft_decided` | spawn exactly `quantity` of `item_shortname` into the AI or base storage |
+
+Adaptive actions carry `declared_ai: true`, the exact `costs` already deducted by
+the simulation, a stable top-level `command_id` (also mirrored in the payload), and a `reason` (`defensive_core_upgrade`,
+`defensive_door_upgrade`, `builder_growth`, `vengeful_grudge`,
+`recent_attack_defense`, `clan_supply`, `aggressive_loadout`, `general_supply`).
+The bridge must not charge the player again or execute an action when the target,
+item or quantity is missing. Treat `command_id` as the idempotency key: the bridge
+may receive the same paid action again after reconnecting. The starter executor
+falls back to an event-derived key for older events without a command id.
+
+`KobaGenesisAgent` exposes `Execute adaptive actions` (default false). When
+enabled, it deduplicates by `command_id` (or a legacy event-key fallback), resolves the declared-AI avatar
+and `base_position`, upgrades the nearest core building block, spawns the
+configured expansion prefab, and stores crafted items in a nearby storage
+container or drops them at the base. Core blocks and storage containers must pass
+an owner check (`Executor owner id`, `Authorized base owner ids`, or explicitly
+allowed unowned structures; unowned structures are disabled by default). Successful actions are written to
+`Action receipt file` and reloaded on startup so snapshots cannot replay an
+already-applied paid action. Door and exact honeycomb placement remain
+target-build validation work; the executor never re-charges the AI's resources.
+
+## Learning and resource telemetry
+
+The bridge can improve future decisions by reporting anonymised observations:
+
+```http
+POST /v1/event
+Authorization: Bearer <operator-token>
+Content-Type: application/json
+
+{"kind": "human_joined", "actor": "human:1", "server_id": "na-main", "payload": {"display_name": "[TAG]Shadow99"}}
+```
+
+`human_joined` teaches only username formatting. Do not send an exact name unless
+the bridge already has it for admission; the learner stores hashes and aggregate
+weights, and generated AI names never reproduce the observed handle.
+
+```http
+{"kind": "raid_completed", "target": "ai:001", "server_id": "na-main", "payload": {
+  "upgrade_order": ["wood", "stone", "metal"], "honeycomb_count": 8,
+  "door_tier": "garage", "survival_duration": 640, "survived": true}}
+```
+
+```http
+{"kind": "resource_gathered", "actor": "ai:001", "server_id": "na-main",
+ "payload": {"resources": {"wood": 120, "stone": 60, "metal_fragments": 15}}}
+```
+
+`ai_died`, `death`, `tc_destroyed`, `base_destroyed` and `loot_stolen` remove
+carried stock (death defaults to all carried resources; `loss_fraction` can
+override). `ai_died`, `ai_killed_human`, `monument_contested` and `raid_outcome`
+also update escort, weapon, healing and route memory by monument/island/gear tier.
+`base_observed` and `raid_completed` update base-template durability. All resource
+events are processed before the next tick's autonomous decision.
+
+Events carry `visibility`; internal events should not be copied to public HUD or
+chat surfaces.
+
+## KobaCore telemetry transport
+
+For KobaCore, GENESIS writes atomic public-event batches instead of requiring an
+inbound HTTP listener on the game server:
+
+```
+output/genesis_service/kobacore-inbox/batch-00000024-<time>.json
+        │
+        ▼
+KobaGenesisBridge.cs (Oxide, every 2 s)
+        │  KobaCore.PublishLiveEvent("koba_genesis", event, payload)
+        ▼
+archive/ or failed/
+```
+
+Start the service with `--kobacore-inbox oxide/data/KobaGenesis/inbox` when the
+bridge and service share a host. The plugin filters on `visibility == public`
+again, adds `declared_ai: true`, and never publishes internal chat or operator
+control events. Install and config details are in
+[`plugin/KobaGenesisBridge.README.md`](../plugin/KobaGenesisBridge.README.md).
+
+## Failure behavior
+
+- GENESIS persists a tick before publishing; a bridge outage does not roll back
+  simulation state.
+- HTTP publishing has a four-second timeout. A production bridge should add an
+  outbox, exponential backoff and idempotency keys around this endpoint.
+- The service binds loopback by default. If exposed remotely, terminate TLS in a
+  reverse proxy, keep the operator token secret and rate-limit mutations.

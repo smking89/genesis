@@ -1,0 +1,117 @@
+# KobaGenesisAgent
+
+Reads the declared-AI GENESIS adapter snapshot and reconciles lightweight
+server-side avatars for one Rust server. It is the game-side example bridge; it does
+not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
+
+## Install
+
+1. Copy `plugin/KobaGenesisAgent.cs` to `oxide/plugins/`.
+2. Point the GENESIS local adapter at the Oxide data directory:
+
+   ```bash
+   .venv/bin/python -m koba_genesis serve \
+       --adapter local \
+       --adapter-out oxide/data/KobaGenesis/adapter.json
+   ```
+
+   If the service runs elsewhere, copy the atomic `adapter.json` into the same
+   configured path.
+3. Start once to create `oxide/config/KobaGenesisAgent.json`, then set:
+
+   ```json
+   {
+     "Enabled": true,
+     "Snapshot file": "KobaGenesis/adapter.json",
+     "Server id": "na-main",
+     "Spawn x": 0,
+     "Spawn y": 1,
+     "Spawn z": 0,
+     "Spawn radius": 40,
+     "Maximum avatars": 32,
+     "Movement meters per second": 1.5,
+    "Chat prefix": "[AI] ",
+    "show_ai_tag": false,
+    "Execute adaptive actions": false,
+    "Max action distance": 6,
+    "Expansion prefab": "assets/prefabs/building core/foundation/foundation.prefab",
+    "Executor owner id": 0,
+    "Authorized base owner ids": [],
+    "Allow unowned structures": false,
+    "Action receipt file": "KobaGenesis/action-receipts.jsonl"
+   }
+   ```
+
+4. `oxide.reload KobaGenesisAgent`. The plugin watches the snapshot every two
+   seconds and only handles players with `declared_ai: true`, `status: "online"`
+   and a matching server id.
+
+## What it does
+
+- Reconciles online declared-AI players into server-side avatars created from a
+  configurable NPC prefab.
+- Moves avatars toward deterministic points inside the configured radius.
+- Removes avatars when the player goes offline or leaves this server.
+- When `Execute adaptive actions` is true, consumes resource-paid
+  `base_upgrade_chosen`, `base_expansion_chosen` and `craft_decided` events.
+  Core upgrades target the nearest `BuildingBlock`; expansion spawns the configured
+  prefab at the AI base; crafts go into the nearest storage container or drop at
+  the base when no container is available.
+- Broadcasts public `chat` events with the configured AI prefix only when
+  `show_ai_tag` is true. The default is false, so public chat is unprefixed while
+  the entity remains declared AI in the adapter snapshot and telemetry.
+- Does not create client accounts, Steam identities, or network connections.
+
+## Adaptive action executor
+
+The simulation emits exact, resource-paid `base_upgrade_chosen`,
+`base_expansion_chosen` and `craft_decided` events (`gear_crafted` before adapter
+translation). With `Execute adaptive actions` enabled, the bridge consumes those
+events. The executor uses the snapshot `base_position`, falls back to the avatar
+position, and rejects missing avatars, unsupported targets (including doors in
+this starter), missing building blocks, unauthorized owners, unknown item
+shortnames, and zero quantities. Core blocks and storage containers must belong to
+`Executor owner id`, one of `Authorized base owner ids`, or be unowned while
+`Allow unowned structures` is explicitly enabled (it defaults to false). Successful actions are written to
+`Action receipt file`; on startup those receipt keys are loaded so a snapshot
+replay does not apply the same action twice. The receipt key is the event's
+top-level `command_id` (or the legacy tick/kind/AI/target/quantity fallback). It
+does not charge resources again: GENESIS already deducted them.
+
+Before production use, validate building privilege, owner/TC authorization,
+prefab compatibility and item-container capacity on the target Rust build. The
+bridge should also report real gathering, loot, deaths and completed raids back
+through `POST /v1/event` so learners and resource pools remain grounded in server
+truth.
+
+The starter only reconciles online/offline snapshot states. A production bridge
+should also walk `player_returning_to_base` entities to `base_x/base_y/base_z` and
+confirm arrival through `POST /v1/event` (`returned_to_base`), then despawn on
+`player_left`; `player_joined`/`queue_promoted` should spawn queued AIs as slots
+open.
+
+## Limits
+
+This plugin is deliberately a starter bridge, not a complete AI-player client:
+
+- The default prefab is a native scientist NPC; use a server-approved NPC prefab
+  for the target Rust build.
+- Spawn locations are a local radius, not a zone-aware navmesh route.
+- It does not drive combat, quests or platform presence.
+- The action executor is intentionally conservative: door targets, honeycomb
+  geometry and exact base-piece placement need target-server validation.
+- It does not confirm crafted inventory insertion back to GENESIS yet.
+- It is stub-compiled only. The real Rust/Oxide assemblies and a live server are
+  required before deployment.
+- The snapshot file must be produced atomically; GENESIS's local adapter already
+  writes through a temporary file and rename.
+
+## Compile check
+
+```bash
+DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+  dotnet build plugin/compile/KobaGenesisAgent.Stubs.csproj -v:minimal --nologo
+```
+
+The stub project is a syntax/API-surface check only; compile against the target
+server's Oxide/Rust assemblies before installing.

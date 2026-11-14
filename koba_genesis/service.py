@@ -1,0 +1,565 @@
+"""HTTP service and staff boost panel for KOBA GENESIS."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import secrets
+import threading
+from dataclasses import asdict
+from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from .adapter import AdapterError, AdapterReceipt, ServerAdapter, build_snapshot, translate_event
+from .engine import GenesisEngine
+from .hardware import HostMonitor
+from .models import GenesisEvent, ServerRecord
+from .panel import render_panel
+from .telemetry import KobaCoreReceipt, KobaCoreTelemetrySink
+
+
+class ServiceError(ValueError):
+    pass
+
+
+class GenesisService:
+    def __init__(
+        self,
+        engine: GenesisEngine,
+        adapter: ServerAdapter,
+        *,
+        token: str = "",
+        state_path: str | Path | None = None,
+        kobacore: KobaCoreTelemetrySink | None = None,
+        monitor: HostMonitor | None = None,
+    ) -> None:
+        self.engine = engine
+        self.adapter = adapter
+        self.token = token
+        self.state_path = Path(state_path) if state_path else None
+        self.kobacore = kobacore
+        self.monitor = monitor or HostMonitor()
+        self.lock = threading.RLock()
+        self.pending_events: list[GenesisEvent] = []
+        self.last_receipt: AdapterReceipt | None = None
+        self.last_telemetry: KobaCoreReceipt | None = None
+        self.last_telemetry_error = ""
+        self.last_report: dict[str, Any] | None = None
+
+    @property
+    def soft_throttle(self) -> bool:
+        return self.engine.soft_throttle_enabled
+
+    @soft_throttle.setter
+    def soft_throttle(self, value: bool) -> None:
+        self.engine.soft_throttle_enabled = bool(value)
+
+    def authorize(self, header: str | None) -> bool:
+        if not self.token:
+            return True
+        if not header:
+            return False
+        expected = f"Bearer {self.token}"
+        return hmac.compare_digest(header.strip(), expected)
+
+    def tick(self) -> dict[str, Any]:
+        with self.lock:
+            pending = list(self.pending_events)
+            self.pending_events.clear()
+            report = self.engine.tick(external_events=pending)
+            snapshot = build_snapshot(self.engine)
+            events = [
+                translate_event(event)
+                for event in report.events
+                if event.visibility == "public"
+            ]
+            # Persist the simulation before the network hop: a game bridge outage
+            # must not roll back a completed world tick.
+            if self.state_path is not None:
+                self.engine.save(self.state_path)
+            if self.kobacore is not None:
+                try:
+                    self.last_telemetry = self.kobacore.publish(snapshot, events)
+                    self.last_telemetry_error = ""
+                except Exception as exc:  # noqa: BLE001 - telemetry is a side channel
+                    # Telemetry is a side channel; it must not turn a completed
+                    # tick into a 502 or block the game bridge.
+                    self.last_telemetry_error = str(exc)
+                    self.last_telemetry = None
+            receipt = self.adapter.publish(snapshot, events)
+            self.last_receipt = receipt
+            self.last_report = report.as_dict()
+            return {
+                "ok": True,
+                "report": self.last_report,
+                "adapter": receipt.as_dict(),
+                "kobacore": self.last_telemetry.as_dict() if self.last_telemetry else None,
+                "kobacore_error": self.last_telemetry_error,
+                "servers": self.server_rows(),
+                "hardware": self.hardware(),
+                "learning": self.engine.learning_summary(),
+                "soft_throttle": self.engine.soft_throttle_enabled,
+                "show_ai_tag": self.engine.config.show_ai_tag,
+                "warning": (
+                    "soft throttle enabled: automatic pool expansion is paused"
+                    if self.engine.soft_throttle_enabled
+                    else ""
+                ),
+            }
+
+    def server_rows(self) -> list[dict[str, Any]]:
+        with self.lock:
+            snapshot = build_snapshot(self.engine)
+            return list(snapshot["servers"])
+
+    def state(self) -> dict[str, Any]:
+        with self.lock:
+            snapshot = build_snapshot(self.engine)
+            return {
+                "summary": self.engine.summary().as_dict(),
+                "servers": snapshot["servers"],
+                "active_roster": snapshot.get("active_roster", {}),
+                "queued_roster": snapshot.get("queued_roster", {}),
+                "society": snapshot["society"],
+                "tick": self.engine.tick_number,
+                "recent_events": [event.as_dict() for event in self.engine.telemetry[-50:]],
+                "adapter": self.last_receipt.as_dict() if self.last_receipt else None,
+                "kobacore": self.last_telemetry.as_dict() if self.last_telemetry else None,
+                "kobacore_error": self.last_telemetry_error,
+                "hardware": self.hardware(),
+                "learning": self.engine.learning_summary(),
+                "soft_throttle": self.engine.soft_throttle_enabled,
+                "show_ai_tag": self.engine.config.show_ai_tag,
+            }
+
+    def hardware(self) -> dict[str, Any]:
+        with self.lock:
+            return self.monitor.sample(self.server_rows())
+
+    def events(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self.lock:
+            return [event.as_dict() for event in self.engine.telemetry[-max(1, min(1000, limit)) :]]
+
+    def apply_boost(self, server_id: str, boost_level: int) -> dict[str, Any]:
+        level = int(boost_level)
+        if not 0 <= level <= 5:
+            raise ServiceError("boost_level must be an integer from 0 to 5")
+        with self.lock:
+            current = self.engine.brain.servers.get(server_id)
+            if current is None:
+                raise ServiceError(f"unknown server: {server_id}")
+            updated = ServerRecord.from_boost(
+                id=current.id,
+                name=current.name,
+                region=current.region,
+                boost_level=level,
+                tags=current.tags,
+                real_player_count=current.real_player_count,
+                server_max_slots=current.server_max_slots,
+                max_ai_players=current.max_ai_players,
+                subscription_tier=current.subscription_tier,
+                ping_ms=current.ping_ms,
+                queue=current.queue,
+                fps=current.fps,
+                entity_count=current.entity_count,
+                ranges=self.engine.config.boost_levels,
+            )
+            online = sum(
+                1
+                for state in self.engine.brain.states.values()
+                if state.current_server_id == server_id and state.current_status.value == "online"
+            )
+            self.engine.brain.servers[server_id] = updated
+            snapshot = build_snapshot(self.engine)
+            if self.state_path is not None:
+                self.engine.save(self.state_path)
+            receipt = self.adapter.publish(snapshot, [])
+            self.last_receipt = receipt
+            server_payload = asdict(updated)
+            server_payload["target_ai_players"] = updated.population_target
+            server_payload["human_online_count"] = updated.human_online_count
+            return {
+                "ok": True,
+                "server": server_payload,
+                "online_ai": online,
+                "warning": (
+                    "Current online population exceeds the new cap; it will drain on the next tick."
+                    if updated.max_ai_players is not None and online > updated.max_ai_players
+                    else ""
+                ),
+            }
+
+    def ingest(self, event: GenesisEvent) -> dict[str, Any]:
+        with self.lock:
+            self.pending_events.append(event)
+            capacity_kinds = {
+                "human_joined",
+                "ai_died",
+                "ai_killed_human",
+                "monument_contested",
+                "raid_outcome",
+                "base_observed",
+                "raid_completed",
+                "resource_gathered",
+                "gathered",
+                "gather",
+                "looted",
+                "loot",
+                "resource_lost",
+                "lost_resources",
+                "death",
+                "tc_destroyed",
+                "base_destroyed",
+                "killed",
+                "raided",
+                "betrayed",
+                "loot_stolen",
+                "attack",
+                "returned_to_base",
+                "arrived_at_base",
+                "player_arrived_at_base",
+            }
+            generated: list[GenesisEvent] = []
+            if event.kind in capacity_kinds:
+                generated = self.engine.process_external_event(event)
+                if event in self.pending_events:
+                    self.pending_events.remove(event)
+                snapshot = build_snapshot(self.engine)
+                if self.state_path is not None:
+                    self.engine.save(self.state_path)
+                translated = [translate_event(item) for item in generated]
+                receipt = self.adapter.publish(snapshot, translated)
+                self.last_receipt = receipt
+                return {
+                    "ok": True,
+                    "queued": len(self.pending_events),
+                    "event": event.as_dict(),
+                    "events": translated,
+                }
+            return {"ok": True, "queued": len(self.pending_events), "event": event.as_dict()}
+
+    def set_soft_throttle(self, enabled: bool) -> dict[str, Any]:
+        with self.lock:
+            self.engine.soft_throttle_enabled = bool(enabled)
+            if self.state_path is not None:
+                self.engine.save(self.state_path)
+            return {
+                "ok": True,
+                "soft_throttle": self.engine.soft_throttle_enabled,
+                "warning": (
+                    "soft throttle enabled: automatic pool expansion is paused"
+                    if self.engine.soft_throttle_enabled
+                    else ""
+                ),
+            }
+
+    def heartbeat(
+        self,
+        server_id: str,
+        real_player_count: int = 0,
+        *,
+        human_online_count: int | None = None,
+        server_max_slots: int | None = None,
+        fps: float | None = None,
+        entity_count: int | None = None,
+    ) -> dict[str, Any]:
+        with self.lock:
+            server = self.engine.brain.servers.get(server_id)
+            if server is None:
+                raise ServiceError(f"unknown server: {server_id}")
+            server.human_online_count = max(
+                0, int(human_online_count if human_online_count is not None else real_player_count)
+            )
+            if server_max_slots is not None:
+                server.server_max_slots = max(0, int(server_max_slots))
+            if fps is not None:
+                server.fps = max(0.0, float(fps))
+            if entity_count is not None:
+                server.entity_count = max(0, int(entity_count))
+            tick = self.engine.tick_number + 1
+            now = self.engine.start_time + timedelta(minutes=tick)
+            _, yielded = self.engine.brain.yield_for_capacity(
+                server_id,
+                tick=tick,
+                now=now,
+                timeout_ticks=self.engine.config.return_to_base_timeout_ticks,
+            )
+            promoted = self.engine.brain.promote_queue(tick, now)
+            capacity_events = yielded + promoted
+            snapshot = build_snapshot(self.engine)
+            if self.state_path is not None:
+                self.engine.save(self.state_path)
+            receipt = self.adapter.publish(
+                snapshot,
+                [translate_event(event) for event in capacity_events],
+            )
+            self.last_receipt = receipt
+            return {
+                "ok": True,
+                "server": {
+                    "id": server.id,
+                    "real_player_count": server.real_player_count,
+                    "human_online_count": server.human_online_count,
+                    "server_max_slots": server.server_max_slots,
+                    "fps": server.fps,
+                    "entity_count": server.entity_count,
+                    "yielded_ai": len(yielded),
+                    "queue_depth": len(server.queue),
+                    "events": [translate_event(event) for event in capacity_events],
+                },
+            }
+
+    def health(self) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "service": "koba-genesis",
+            "tick": self.engine.tick_number,
+            "players": len(self.engine.brain.identities),
+            "servers": len(self.engine.brain.servers),
+            "soft_throttle": self.engine.soft_throttle_enabled,
+            "adapter": self.last_receipt.as_dict() if self.last_receipt else None,
+            "kobacore": self.last_telemetry.as_dict() if self.last_telemetry else None,
+            "kobacore_error": self.last_telemetry_error,
+        }
+
+
+def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "KobaGenesis/0.1"
+        protocol_version = "HTTP/1.1"
+
+        def _send(self, status: int, body: bytes, content_type: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, status: int, data: Any) -> None:
+            self._send(
+                status,
+                json.dumps(data, indent=2, sort_keys=True).encode("utf-8"),
+                "application/json; charset=utf-8",
+            )
+
+        def _authorized(self) -> bool:
+            if service.authorize(self.headers.get("Authorization")):
+                return True
+            self._json(401, {"ok": False, "error": "operator token required"})
+            return False
+
+        def _body(self) -> dict[str, Any]:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError as exc:
+                raise ServiceError("invalid Content-Length") from exc
+            if length <= 0 or length > 1_000_000:
+                raise ServiceError("request body must be 1..1000000 bytes")
+            try:
+                value = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ServiceError("request body must be valid JSON") from exc
+            if not isinstance(value, dict):
+                raise ServiceError("request body must be a JSON object")
+            return value
+
+        def do_GET(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            if parsed.path == "/panel":
+                self._send(200, render_panel().encode("utf-8"), "text/html; charset=utf-8")
+                return
+            if parsed.path == "/health":
+                self._json(200, service.health())
+                return
+            if not self._authorized():
+                return
+            if parsed.path == "/v1/servers":
+                rows = service.server_rows()
+                self._json(
+                    200,
+                    {
+                        "tick": service.engine.tick_number,
+                        "servers": rows,
+                        "active_roster": {server["id"]: server["active_roster"] for server in rows},
+                        "queued_roster": {server["id"]: server["queued_roster"] for server in rows},
+                        "hardware": service.hardware(),
+                        "learning": service.engine.learning_summary(),
+                        "soft_throttle": service.engine.soft_throttle_enabled,
+                        "show_ai_tag": service.engine.config.show_ai_tag,
+                    },
+                )
+                return
+            if parsed.path == "/v1/state":
+                self._json(200, service.state())
+                return
+            if parsed.path == "/v1/events":
+                query = parse_qs(parsed.query)
+                try:
+                    limit = int(query.get("limit", ["50"])[0])
+                except ValueError:
+                    self._json(400, {"ok": False, "error": "limit must be an integer"})
+                    return
+                self._json(200, {"events": service.events(limit)})
+                return
+            self._json(404, {"ok": False, "error": "not found"})
+
+        def do_POST(self) -> None:  # noqa: N802
+            if not self._authorized():
+                return
+            parsed = urlparse(self.path)
+            try:
+                if parsed.path == "/v1/tick":
+                    self._json(200, service.tick())
+                    return
+                if parsed.path == "/v1/boost":
+                    body = self._body()
+                    self._json(
+                        200,
+                        service.apply_boost(
+                            str(body.get("server_id", "")),
+                            int(body.get("boost_level", 0)),
+                        ),
+                    )
+                    return
+                if parsed.path == "/v1/throttle":
+                    body = self._body()
+                    self._json(
+                        200,
+                        service.set_soft_throttle(bool(body.get("enabled", False))),
+                    )
+                    return
+                if parsed.path == "/v1/event":
+                    body = self._body()
+                    payload = dict(body.get("payload") or {})
+                    for key, value in body.items():
+                        if key not in {
+                            "tick",
+                            "kind",
+                            "actor",
+                            "target",
+                            "server_id",
+                            "zone_id",
+                            "payload",
+                            "visibility",
+                            "command_id",
+                        }:
+                            payload.setdefault(key, value)
+                    event = GenesisEvent(
+                        tick=int(body.get("tick", service.engine.tick_number + 1)),
+                        kind=str(body.get("kind", "external")),
+                        actor=str(body.get("actor", "world")),
+                        target=str(body.get("target", "")),
+                        server_id=str(body.get("server_id", "")),
+                        zone_id=str(body.get("zone_id", "")),
+                        payload=payload,
+                        visibility=str(body.get("visibility", "public")),
+                        command_id=str(body.get("command_id", payload.get("command_id", ""))),
+                    )
+                    self._json(200, service.ingest(event))
+                    return
+                if parsed.path == "/v1/heartbeat":
+                    body = self._body()
+                    self._json(
+                        200,
+                        service.heartbeat(
+                            str(body.get("server_id", "")),
+                            int(body.get("real_player_count", 0)),
+                            human_online_count=(
+                                int(body["human_online_count"])
+                                if body.get("human_online_count") is not None
+                                else None
+                            ),
+                            server_max_slots=(
+                                int(body["server_max_slots"])
+                                if body.get("server_max_slots") is not None
+                                else None
+                            ),
+                            fps=(
+                                float(body["fps"])
+                                if body.get("fps") is not None
+                                else None
+                            ),
+                            entity_count=(
+                                int(body["entity_count"])
+                                if body.get("entity_count") is not None
+                                else None
+                            ),
+                        ),
+                    )
+                    return
+                self._json(404, {"ok": False, "error": "not found"})
+            except (ServiceError, ValueError, TypeError) as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+            except AdapterError as exc:
+                self._json(502, {"ok": False, "error": str(exc)})
+
+        def log_message(self, format: str, *args: Any) -> None:
+            # Keep the service log useful without dumping request bodies.
+            print(f"[koba-genesis] {self.address_string()} {format % args}")
+
+    return Handler
+
+
+def make_server(
+    service: GenesisService,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8787,
+) -> ThreadingHTTPServer:
+    """Create a threading HTTP server without starting its event loop."""
+    server = ThreadingHTTPServer((host, port), _handler(service))
+    server.daemon_threads = True
+    server.allow_reuse_address = True
+    return server
+
+
+def run_service(
+    service: GenesisService,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    interval_seconds: int = 60,
+    once: bool = False,
+) -> None:
+    if once:
+        print(json.dumps(service.tick(), indent=2, sort_keys=True))
+        return
+    stop = threading.Event()
+
+    def loop() -> None:
+        while not stop.wait(max(1, interval_seconds)):
+            try:
+                report = service.tick()
+                print(
+                    f"[koba-genesis] tick {report['report']['tick']} "
+                    f"online={report['report']['online']} adapters={len(report['servers'])}"
+                )
+            except Exception as exc:  # noqa: BLE001 - keep the control service alive
+                print(f"[koba-genesis] tick failed: {exc}")
+
+    thread = threading.Thread(target=loop, name="genesis-tick", daemon=True)
+    thread.start()
+    server = make_server(service, host=host, port=port)
+    print(f"[koba-genesis] panel: http://{host}:{port}/panel")
+    print(f"[koba-genesis] health: http://{host}:{port}/health")
+    if service.token:
+        print(f"[koba-genesis] operator token: {service.token}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[koba-genesis] stopping")
+    finally:
+        stop.set()
+        server.server_close()
+
+
+def make_token() -> str:
+    return secrets.token_urlsafe(24)
+
+
+def default_state_path() -> Path:
+    return Path("output/genesis_service/state.json")
