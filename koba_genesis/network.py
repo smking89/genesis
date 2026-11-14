@@ -6,6 +6,7 @@ import random
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from .chat import rust_grid
 from .genesis import GenesisAgent
 from .learning import BuildLearner, PlaystyleAdvice, PlaystyleMemory, UsernameLearner
 from .models import (
@@ -921,6 +922,7 @@ class NetworkBrain:
         grudge_target = self.online_grudge_target(player_id)
         if grudge_target:
             target, grudge = grudge_target
+            context = self._chat_context(player_id, target, state, offense=grudge.offense)
             message = self.social.maybe_message(
                 player_id,
                 "grudge",
@@ -928,6 +930,7 @@ class NetworkBrain:
                 tick=tick,
                 channel="global",
                 mood=state.mood,
+                context=context,
             )
             if message is None:
                 message = "I remember what you did."
@@ -953,7 +956,10 @@ class NetworkBrain:
                     "family_name": family_name,
                     "belief_id": belief_id,
                     "grudge_offense": grudge.offense,
+                    "event_id": f"{tick}:grudge:{target}",
+                    "priority": self._chat_priority(state, event="grudge", tick=tick),
                 },
+                visibility="public",
             )
             return True
         friends = [
@@ -965,6 +971,7 @@ class NetworkBrain:
         event = "greet" if not friends else "help"
         if state.current_activity.value == "raiding":
             event = "raid"
+        context = self._chat_context(player_id, target, state)
         message = self.social.maybe_message(
             player_id,
             event,
@@ -972,6 +979,7 @@ class NetworkBrain:
             tick=tick,
             channel="team" if friends else "global",
             mood=state.mood,
+            context=context,
         )
         if message is None:
             return False
@@ -1014,9 +1022,45 @@ class NetworkBrain:
                 "belief": belief.name if belief else "",
                 "family_name": family_name,
                 "belief_id": belief_id,
+                "event_id": f"{tick}:{event}:{target}",
+                "priority": self._chat_priority(state, event=event, tick=tick),
             },
+            visibility="public",
         )
         return True
+
+    def _chat_context(
+        self,
+        player_id: str,
+        target: str,
+        state: AIPlayerState,
+        *,
+        offense: str = "",
+    ) -> dict[str, str]:
+        identity = self.identities.get(player_id)
+        target_identity = self.identities.get(target) if target else None
+        server = self.servers.get(state.current_server_id or "")
+        grid = ""
+        if state.base_position:
+            grid = rust_grid(float(state.base_position[0]), float(state.base_position[2]))
+        zone = state.base_zone_id or ""
+        return {
+            "player_name": identity.koba_username if identity else player_id,
+            "target_name": target_identity.koba_username if target_identity else "",
+            "grid": grid,
+            "monument": zone.replace("_", " ").title(),
+            "server_name": server.name if server else "",
+            "resource": next(iter(state.resources), "") if state.resources else "",
+            "offense": offense,
+        }
+
+    @staticmethod
+    def _chat_priority(state: AIPlayerState, *, event: str, tick: int) -> int:
+        if state.last_attacked_tick >= 0 and tick - state.last_attacked_tick <= 6:
+            return 3
+        if event in {"raid", "help", "grudge"} or state.current_activity == Activity.RAIDING:
+            return 2
+        return 1
 
     def tick(
         self,

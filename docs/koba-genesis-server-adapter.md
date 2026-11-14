@@ -102,6 +102,12 @@ an authorised presence adapter populates it.
 chat. Declared-AI status, roster flags and telemetry remain unchanged so the
 entity is still disclosed to operators and KobaCore consumers.
 
+Public chat is generated during the world tick but is not forwarded immediately.
+`ChatPipeline` holds it for a later simulation tick, caps replies at one per
+`event_id` incident, and drops pending chat when the speaking AI takes damage or
+dies. The bridge can optionally truncate an already-delivered line when a new
+combat event arrives; it must not trust client-supplied chat payloads.
+
 ## Game-side responsibilities
 
 1. Expose `POST /v1/adapter/publish` and validate the bearer token.
@@ -145,7 +151,7 @@ identity stays in `queued_roster` while its schedule is active.
 | `caravan_arrived` | `economy` | update market stock |
 | `birth` / `death` | `population` | population ledger |
 | `regime_change` | `government` | law/leader display |
-| `chat` | `chat` | only if the bridge accepts disclosed AI chat |
+| `chat` | `chat` | only if the bridge accepts disclosed AI chat; delayed one tick and incident-grouped |
 | `player_returning_to_base` | `player_returning_to_base` | walk the declared AI to its base, then confirm |
 | `player_left` | `player_left` | despawn or sleep the declared AI entity |
 | `queue_promoted` | `player_joined` | spawn a formerly queued declared AI |
@@ -227,6 +233,8 @@ Content-Type: application/json
 
 When the AI damages a human, the bridge reports `ai_damaged_human` at most once
 per second with the weapon, hit damage, accumulated damage and fight duration.
+When a human damages an AI, it reports `ai_damage_received` at the same rate so
+GENESIS can cancel that AI's queued chat.
 When the AI kills a human, `ai_killed_human` carries the victim id/name, killer
 weapon, accumulated damage, assist ids, loot item count/loss and fight duration.
 Set `Genesis event URL` and `Genesis event token`; they fall back to the action
@@ -341,8 +349,8 @@ archive/ or failed/
 
 Start the service with `--kobacore-inbox oxide/data/KobaGenesis/inbox` when the
 bridge and service share a host. The plugin filters on `visibility == public`
-again, adds `declared_ai: true`, and never publishes internal chat or operator
-control events. Install and config details are in
+again, adds `declared_ai: true`, and never publishes internal or operator-control
+events. Public chat is included only after `ChatPipeline` releases it. Install and config details are in
 [`plugin/KobaGenesisBridge.README.md`](../plugin/KobaGenesisBridge.README.md).
 
 ## Failure behavior

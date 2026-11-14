@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
+from typing import Any
 
+from .chat import add_chat_noise, apply_qwerty_typos, format_chat, select_chat_template
 from .genesis import GenesisAgent
 from .models import Activity, ActivityProfile, ChatBehaviorProfile, Clan, Friendship
 
@@ -231,6 +233,7 @@ class SocialSimulator:
         tick: int,
         channel: str = "global",
         mood: object | None = None,
+        context: dict[str, Any] | None = None,
     ) -> str | None:
         profile = self.profiles.get(player_id)
         if profile is None:
@@ -246,37 +249,39 @@ class SocialSimulator:
             chance += 0.18
         if rng.random() > chance:
             return None
-        templates: dict[str, tuple[str, ...]] = {
-            "kill": ("gg", "wp", "that was close", "nice shot"),
-            "death": ("back in a sec", "lost my kit again", "they were stacked"),
-            "raid": ("need two more for a push", "they are holed up north", "anyone got spare boom"),
-            "trade": ("selling scrap at the outpost", "anyone need low grade", "good trade"),
-            "ritual": ("the chant carried across the valley", "that was strange", "the sky changed"),
-            "greet": ("o/", "hey", "anyone building nearby?"),
-            "help": ("need a hand at the coast", "drop a marker and I'll come", "I can spare some meds"),
-            "conflict": ("you shot first", "remember that", "we are not done"),
-            "grudge": ("I remember what you did", "this debt is not forgotten", "we will settle this"),
+        values = {
+            str(key): "" if value is None else str(value)
+            for key, value in (context or {}).items()
         }
-        choices = templates.get(event, templates["greet"])
-        if profile.belief_id and self.belief_topics.get(profile.belief_id):
-            choices = choices + self.belief_topics[profile.belief_id]
-        if profile.helpfulness_level > 0.7 and event in {"raid", "help"}:
-            choices = choices + templates["help"]
-        message = choices[rng.randrange(len(choices))]
+        message = select_chat_template(
+            event,
+            profile=profile,
+            mood=str(mood_name),
+            context=values,
+            rng=rng,
+        )
+        belief_topics = self.belief_topics.get(profile.belief_id, ())
+        if message is None:
+            message = rng.choice(belief_topics) if belief_topics else "hey"
+        elif belief_topics and rng.random() < 0.12:
+            message = rng.choice(belief_topics)
+        message = format_chat(str(message), values)
+
         if profile.language_style == "formal":
-            message = message.capitalize() + "."
-        elif profile.language_style == "meme-y":
-            message = message + " lmao"
-        elif profile.language_style == "broken":
-            message = message.replace("the ", "teh ")
-        if profile.toxicity_level > 0.8 and event == "conflict":
-            message = message + " (heated)"
-        if mood_name == "vengeful":
-            message = message + " (coldly)"
-        elif mood_name == "angry":
-            message = message + " (snapped)"
-        elif mood_name == "grieving":
-            message = message + " ..."
+            message = message[:1].upper() + message[1:] + "."
+        else:
+            message = message.lower()
+            typo_rate = 0.02 + (0.06 if profile.language_style == "broken" else 0.0)
+            if mood_name in {"angry", "vengeful", "stressed"}:
+                typo_rate += 0.03
+            message = apply_qwerty_typos(
+                message,
+                rng=rng,
+                error_rate=min(0.12, typo_rate),
+            )
+            if profile.language_style == "meme-y" and rng.random() < 0.35:
+                message += " lmao"
+            message = add_chat_noise(message, rng=rng)
         return message
 
 

@@ -35,6 +35,7 @@ to the configured boost demand (275 identities for the four defaults).
 | Friendship + clans | `social.py` | friendship growth/decay, rivalry, co-play overlap, connected-component clans |
 | Activity + error | `social.py`, `network.py` | weighted activity selection and human-like aim/movement/building/timing/decision/navigation slips |
 | Social simulation | `social.py` | profile-driven short chat, team/global channels, friendship updates |
+| Chat delivery | `chat.py` | Rust grid labels, mood/context templates, QWERTY slips, tick-delayed incident-grouped release and combat cancellation |
 | Genesis | `genesis.py` | personality seeds, emotion stack, memory, nightmare processing, utility decisions, emotional contagion |
 | Player learning | `genesis.py` | tactic profiles, counterplay plans, companion XP and levels 1–6 |
 | Adaptive learning | `learning.py` | anonymised username style, combat/route outcomes and base-durability templates |
@@ -72,6 +73,7 @@ GenesisEngine
 GenesisService
 ├── GenesisEngine       one tick + full state snapshot
 ├── ServerAdapter       local JSON file or HTTP game-bridge publish
+├── ChatPipeline        tick-delayed, incident-grouped public chat
 ├── KobaCoreTelemetry    atomic public-event inbox batches
 └── Operations dashboard  authenticated /v1/boost route and /panel page
 ```
@@ -209,6 +211,12 @@ per server, including `display_name`, `clan`, `family_name`, `faction`, `mood`,
 Each AI has a persistent `MoodState` (calm, excited, stressed, angry, vengeful,
 grieving, generous) that shifts on raids, deaths, festivals, trade, rituals and
 grudges. Mood changes activity weighting and chat tone.
+
+Public chat is generated immediately but delivered by `ChatPipeline` on a later
+simulation tick. Replies are capped at one per world incident, idle chat is lower
+priority than raid/location chatter, and queued chat is discarded when the sender
+takes damage or dies. Templates can use the sender, target, Rust grid, monument,
+and resource context; `chat_styles` selects lowercase/formal/meme/broken delivery.
 
 Families are persistent groups with a shared surname and home zone. Family members
 share base/zone context, are scored toward the same server, and receive shared

@@ -299,6 +299,7 @@
     },
     "chat_styles": [
       "short",
+      "rust",
       "formal",
       "meme-y",
       "broken"

@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="Stubs.cs" />
     <Compile Include="../KobaGenesisAgent.cs" />
+    <Compile Include="../KobaGenesisBridge.cs" />
     <Compile Include="ExecutorTests.cs" />
   </ItemGroup>
 

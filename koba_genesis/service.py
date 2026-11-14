@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .actions import ACTION_EVENT_KINDS, ActionLedger
 from .adapter import AdapterError, AdapterReceipt, ServerAdapter, build_snapshot, translate_event
+from .chat import ChatPipeline
 from .engine import GenesisEngine
 from .hardware import HostMonitor
 from .models import GenesisEvent, ServerRecord
@@ -90,6 +91,7 @@ class GenesisService:
         action_path: str | Path | None = None,
         command_secret: str = "",
         action_ttl_ticks: int = 12,
+        chat_pipeline: ChatPipeline | None = None,
     ) -> None:
         self.engine = engine
         self.adapter = adapter
@@ -98,6 +100,7 @@ class GenesisService:
         self.kobacore = kobacore
         self.monitor = monitor or HostMonitor()
         self.actions = ActionLedger(action_path, ttl_ticks=action_ttl_ticks)
+        self.chat = chat_pipeline or ChatPipeline()
         self.command_secret = command_secret
         self.counters = ScaleCounters()
         self.leases = IdentityLeaseRegistry()
@@ -127,6 +130,13 @@ class GenesisService:
             pending = list(self.pending_events)
             self.pending_events.clear()
             report = self.engine.tick(external_events=pending)
+            interrupted = self._chat_interruptions(report.events)
+            if interrupted:
+                self.chat.interrupt(interrupted)
+            for event in report.events:
+                if event.kind == "chat" and event.actor not in interrupted:
+                    self.chat.submit(event, current_tick=report.tick)
+            ready_chat = self.chat.release(report.tick)
             for event in report.events:
                 if event.kind in ACTION_EVENT_KINDS and event.command_id:
                     self.actions.propose(event)
@@ -134,8 +144,9 @@ class GenesisService:
             events = [
                 translate_event(event)
                 for event in report.events
-                if event.visibility == "public"
+                if event.visibility == "public" and event.kind != "chat"
             ]
+            events.extend(translate_event(event) for event in ready_chat)
             events = sign_events(events, self.command_secret)
             # Persist the simulation before the network hop: a game bridge outage
             # must not roll back a completed world tick.
@@ -183,6 +194,7 @@ class GenesisService:
                 "show_ai_tag": self.engine.config.show_ai_tag,
                 "actions": self.actions.summary(),
                 "leases": self.leases.as_dict(),
+                "chat": self.chat.summary(),
                 "warning": (
                     "soft throttle enabled: automatic pool expansion is paused"
                     if self.engine.soft_throttle_enabled
@@ -228,6 +240,7 @@ class GenesisService:
                 "show_ai_tag": self.engine.config.show_ai_tag,
                 "actions": self.actions.summary(),
                 "leases": self.leases.as_dict(),
+                "chat": self.chat.summary(),
             }
 
     def hardware(self) -> dict[str, Any]:
@@ -289,6 +302,9 @@ class GenesisService:
 
     def ingest(self, event: GenesisEvent) -> dict[str, Any]:
         with self.lock:
+            interrupted = self._chat_interruptions([event])
+            if interrupted:
+                self.chat.interrupt(interrupted)
             self.pending_events.append(event)
             capacity_kinds = {
                 "human_joined",
@@ -527,7 +543,33 @@ class GenesisService:
             "actions": self.actions.summary(),
             "counters": self.counters.as_dict(),
             "leases": self.leases.as_dict(),
+            "chat": self.chat.summary(),
         }
+
+    @staticmethod
+    def _chat_interruptions(events: list[GenesisEvent]) -> set[str]:
+        kinds = {
+            "ai_damage_received",
+            "ai_died",
+            "base_attacked",
+            "base_destroyed",
+            "death",
+            "killed",
+            "raid_completed",
+        }
+        interrupted: set[str] = set()
+        for event in events:
+            if event.kind not in kinds:
+                continue
+            for key in ("ai_id", "victim_id"):
+                value = event.payload.get(key)
+                if value:
+                    interrupted.add(str(value))
+            if event.actor and event.actor != "world":
+                interrupted.add(event.actor)
+            if event.target:
+                interrupted.add(event.target)
+        return interrupted
 
 
 class _LoopbackHTTPServer(ThreadingHTTPServer):

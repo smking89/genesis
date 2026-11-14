@@ -39,6 +39,7 @@ internal static class ExecutorTests
             AiCachesLineOfSightAndLeashes(root);
             AiReportsCombatTelemetry(root);
             AiDeathReported(root);
+            BridgeAliasesAreCanonicalized();
         }
         finally
         {
@@ -540,6 +541,25 @@ internal static class ExecutorTests
         InvokePrivate(agent, "CombatAvatars");
         Check("PvE mode blocks AI attacks", victim.health == 40f);
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+    }
+
+    private static void BridgeAliasesAreCanonicalized()
+    {
+        var method = typeof(KobaGenesisBridge).GetMethod(
+            "CanonicalEventName",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Check("bridge alias helper exists", method != null);
+        if (method == null) return;
+
+        Check(
+            "bridge canonicalizes legacy KOBA_ETERNAL aliases",
+            (string)method.Invoke(null, new object[] { "KOBA_ETERNAL_STORY_ARC" }) == "GENESIS_STORY_ARC");
+        Check(
+            "bridge canonicalizes KOBA_GENESIS aliases",
+            (string)method.Invoke(null, new object[] { "KOBA_GENESIS_RITUAL" }) == "GENESIS_RITUAL");
+        Check(
+            "bridge leaves canonical GENESIS names unchanged",
+            (string)method.Invoke(null, new object[] { "GENESIS_RITUAL" }) == "GENESIS_RITUAL");
     }
 
     private static void AiCachesLineOfSightAndLeashes(string root)

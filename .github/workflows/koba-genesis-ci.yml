@@ -243,7 +243,8 @@ jobs:
           from koba_genesis.panel import render_panel
 
           html = render_panel()
-          start = html.index("<script>") + len("<script>")
+          tag = html.index("<script")
+          start = html.index(">", tag) + 1
           end = html.index("</script>", start)
           Path("panel.js").write_text(html[start:end], encoding="utf-8")
           PY

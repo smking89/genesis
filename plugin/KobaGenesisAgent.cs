@@ -155,6 +155,7 @@ namespace Oxide.Plugins
             public DateTime CombatStartedUtc = DateTime.MinValue;
             public DateTime LastCombatUtc = DateTime.MinValue;
             public DateTime NextTelemetryUtc = DateTime.MinValue;
+            public DateTime NextIncomingTelemetryUtc = DateTime.MinValue;
             public DateTime NextVisibilityCheckUtc = DateTime.MinValue;
             public ulong AggroTargetId;
             public ulong VisibilityTargetId;
@@ -596,7 +597,7 @@ namespace Oxide.Plugins
             var victim = entity as BasePlayer;
             if (victim == null) return;
 
-            if (TryGetAvatar(victim, out _, out var victimAvatar) && IsSpawnProtected(victimAvatar))
+            if (TryGetAvatar(victim, out var victimAiId, out var victimAvatar) && IsSpawnProtected(victimAvatar))
             {
                 if (info.damageTypes != null) info.damageTypes.ScaleAll(0f);
                 return;
@@ -607,9 +608,19 @@ namespace Oxide.Plugins
             if (attacker == null || damage <= 0f) return;
             var now = DateTime.UtcNow;
 
+            if (victimAvatar != null)
+            {
+                // A human hitting a declared AI is combat telemetry too: it lets
+                // GENESIS cancel that AI's queued chat before it is broadcast.
+                if (!TryGetAvatar(attacker, out _, out _))
+                {
+                    ReportIncomingDamage(victimAiId, victimAvatar, attacker, damage, info, now);
+                }
+                return;
+            }
+
             if (TryGetAvatar(attacker, out var aiId, out var avatar))
             {
-                if (victimAvatar != null) return;
                 avatar.DamageDealt += damage;
                 avatar.LastWeapon = WeaponName(info);
                 avatar.LastCombatUtc = now;
@@ -619,10 +630,7 @@ namespace Oxide.Plugins
                 return;
             }
 
-            if (victimAvatar == null)
-            {
-                RecordFightDamage(victim.userID, "human:" + attacker.userID, damage);
-            }
+            RecordFightDamage(victim.userID, "human:" + attacker.userID, damage);
         }
 
         private bool TryGetAvatar(BasePlayer player, out string aiId, out Avatar avatar)
@@ -694,6 +702,29 @@ namespace Oxide.Plugins
                 ["fight_duration_seconds"] = FightSeconds(avatar),
             };
             QueueGenesisEvent("ai_damaged_human", aiId, "human:" + victim.userID, payload);
+        }
+
+        private void ReportIncomingDamage(
+            string aiId,
+            Avatar avatar,
+            BasePlayer attacker,
+            float damage,
+            HitInfo info,
+            DateTime now)
+        {
+            if (!config.ReportCombatTelemetry || avatar == null || attacker == null || now < avatar.NextIncomingTelemetryUtc) return;
+            avatar.NextIncomingTelemetryUtc = now.AddSeconds(1f);
+            var position = avatar.Entity != null ? avatar.Entity.transform.position : Vector3.zero;
+            var payload = new Dictionary<string, object>
+            {
+                ["ai_id"] = aiId,
+                ["attacker_id"] = attacker.userID,
+                ["attacker_name"] = attacker.displayName ?? "",
+                ["weapon"] = WeaponName(info),
+                ["damage"] = damage,
+                ["position"] = new[] { position.x, position.y, position.z },
+            };
+            QueueGenesisEvent("ai_damage_received", aiId, "human:" + attacker.userID, payload);
         }
 
         private static string WeaponName(HitInfo info)

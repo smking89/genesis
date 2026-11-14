@@ -128,7 +128,8 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
   `Block no-respawn zones` and `Spawn protection seconds` add raid-window, PvE,
   TC/building, monument and spawn-protection guards. `Respect teams` prevents
   same-team friendly fire.
-- Reports `ai_died`, `ai_killed_human` and `ai_damaged_human` events to
+- Reports `ai_died`, `ai_killed_human`, `ai_damaged_human` and
+  `ai_damage_received` events to
   `Genesis event URL` with AI/victim ids, killer weapon, damage, assists, loot
   item count, fight duration and death position. The event token falls back to
   the action acknowledgement token, and the event URL is derived from an action
