@@ -49,6 +49,8 @@ namespace Oxide.Plugins
             [JsonProperty("Aggro range")] public float AggroRange = 12f;
             [JsonProperty("Combat damage")] public float CombatDamage = 12f;
             [JsonProperty("Combat interval seconds")] public float CombatIntervalSeconds = 1.5f;
+            [JsonProperty("Require line of sight")] public bool RequireLineOfSight = true;
+            [JsonProperty("Guard safezones")] public bool GuardSafezones = true;
             [JsonProperty("Maximum avatars")] public int MaxAvatars = 32;
             [JsonProperty("Movement meters per second")] public float MoveSpeed = 1.5f;
             [JsonProperty("Chat prefix")] public string ChatPrefix = "[AI] ";
@@ -387,12 +389,16 @@ namespace Oxide.Plugins
                 var avatar = pair.Value;
                 var attacker = avatar?.Entity as BasePlayer;
                 if (attacker == null || attacker.IsDestroyed || attacker.IsDead()) continue;
+                if (config.GuardSafezones && attacker.InSafeZone()) continue;
                 var target = FindCombatTarget(attacker, avatarEntities);
                 if (target == null) continue;
 
                 var distance = Vector3.Distance(attacker.transform.position, target.transform.position);
                 avatar.Target = target.transform.position;
                 if (distance > config.CombatRange || now < avatar.NextAttackUtc) continue;
+
+                if (config.GuardSafezones && (attacker.InSafeZone() || target.InSafeZone())) continue;
+                if (config.RequireLineOfSight && !HasLineOfSight(attacker, target)) continue;
 
                 avatar.NextAttackUtc = now.AddSeconds(config.CombatIntervalSeconds);
                 target.Hurt(config.CombatDamage, DamageType.Blunt, attacker, true);
@@ -413,14 +419,24 @@ namespace Oxide.Plugins
                 if (candidate == null || candidate == attacker || candidate.IsNpc
                     || candidate.IsDead() || !candidate.IsConnected
                     || avatarEntities.Contains(candidate)) continue;
+                if (config.GuardSafezones && candidate.InSafeZone()) continue;
                 ulong candidateId = candidate.userID;
                 if (candidateId == 0) continue;
                 var distance = Vector3.Distance(position, candidate.transform.position);
                 if (distance > config.AggroRange || distance >= bestDistance) continue;
+                if (config.RequireLineOfSight && !HasLineOfSight(attacker, candidate)) continue;
                 best = candidate;
                 bestDistance = distance;
             }
             return best;
+        }
+
+        private static bool HasLineOfSight(BasePlayer attacker, BasePlayer target)
+        {
+            if (attacker == null || target == null) return false;
+            var origin = attacker.transform.position + Vector3.up * 1.6f;
+            var destination = target.transform.position + Vector3.up * 1.2f;
+            return attacker.IsVisible(origin, destination, Vector3.Distance(origin, destination) + 0.5f);
         }
 
         private void ReportAiKill(string aiId, BasePlayer victim)

@@ -36,6 +36,8 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
      "Aggro range": 12,
      "Combat damage": 12,
      "Combat interval seconds": 1.5,
+     "Require line of sight": true,
+     "Guard safezones": true,
      "Maximum avatars": 32,
      "Movement meters per second": 1.5,
     "Chat prefix": "[AI] ",
@@ -83,6 +85,11 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
 - Fights nearby connected human players within `Aggro range`, closes to
   `Combat range`, and deals `Combat damage` every `Combat interval seconds`.
   The AI is also killable by players; no fake Steam identity is created.
+- With `Require line of sight` enabled (the default), targets hidden behind
+  terrain or structures are ignored using the server's `BaseEntity.IsVisible`
+  physics check.
+- With `Guard safezones` enabled (the default), AI neither attack from a safezone
+  nor target players standing in one, using `BaseEntity.InSafeZone`.
 - Reports `ai_died` events to `Genesis event URL` with the AI id, killer id/name,
   death cause and position, and reports `ai_killed_human` for kills made by the
   AI. The event token falls back to the action acknowledgement token, and the

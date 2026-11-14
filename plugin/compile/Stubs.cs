@@ -408,7 +408,19 @@ namespace Oxide.Plugins
 
     public class BaseEntity : BaseNetworkable
     {
+        public static Func<BaseEntity, Vector3, Vector3, bool> VisibilityCheck;
+
         public ulong OwnerID { get; set; }
+
+        public bool SafeZone { get; set; }
+
+        public bool InSafeZone() => SafeZone;
+
+        public bool IsVisible(Vector3 origin, Vector3 position, float maxDistance)
+            => VisibilityCheck == null || VisibilityCheck(this, origin, position);
+
+        public bool IsVisible(Vector3 position, float maxDistance = float.PositiveInfinity)
+            => VisibilityCheck == null || VisibilityCheck(this, position, position);
 
         [Flags]
         public enum Flags

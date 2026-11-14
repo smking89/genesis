@@ -533,6 +533,10 @@ def test_game_side_agent_source_reconciles_declared_ai() -> None:
     assert "OnEntityDeath" in source
     assert "ai_died" in source
     assert "GenesisEventUrl" in source
+    assert "RequireLineOfSight" in source
+    assert "GuardSafezones" in source
+    assert "IsVisible" in source
+    assert "InSafeZone" in source
 
 
 def test_http_adapter_posts_contract_and_token() -> None:

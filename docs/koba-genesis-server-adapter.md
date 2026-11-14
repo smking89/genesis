@@ -173,6 +173,13 @@ inside `Combat range`. This uses the live `BaseCombatEntity.Hurt` path, so norma
 damage, death and kill credit rules apply. The attacker starts with the rock and
 torch loadout and remains a killable `BasePlayer` avatar.
 
+`Require line of sight` (default true) checks the attacker-to-target eye line with
+`BaseEntity.IsVisible` before acquisition and again before damage, so terrain and
+structures block attacks. `Guard safezones` (default true) checks
+`BaseEntity.InSafeZone()` on both the attacker and target and skips acquisition
+and damage while either is inside a safezone. Both checks are operator-configurable
+for custom servers that intentionally want unrestricted NPC combat.
+
 With `Report AI deaths` enabled, the bridge reports deaths to GENESIS:
 
 ```http

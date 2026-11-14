@@ -32,6 +32,7 @@ internal static class ExecutorTests
             BeachSpawnAndStarterItems(root);
             DeathAndRespawn(root);
             AiCombatKillsHuman(root);
+            AiCombatGuardsLineOfSightAndSafezones(root);
             AiDeathReported(root);
         }
         finally
@@ -299,6 +300,65 @@ internal static class ExecutorTests
         Check("AI attacks a nearby human", victim.health < 40f || victim.IsDead());
         Check("AI can kill a nearby human", victim.IsDead());
         BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+    }
+
+    private static void AiCombatGuardsLineOfSightAndSafezones(string root)
+    {
+        var agent = NewAgent(Path.Combine(root, "lineofsight.jsonl"), ownerId: 7, allowUnowned: false);
+        var config = Get(agent, "config");
+        Set(config, "SpawnOnBeach", true);
+        Set(config, "CombatEnabled", true);
+        Set(config, "CombatRange", 3f);
+        Set(config, "AggroRange", 12f);
+        Set(config, "CombatDamage", 60f);
+        Set(config, "CombatIntervalSeconds", 0.25f);
+        Set(config, "RequireLineOfSight", true);
+        Set(config, "GuardSafezones", true);
+        Set(config, "StarterItems", new List<string> { "rock", "torch" });
+        ServerMgr.BeachSpawn = new Vector3(20f, 2f, 20f);
+        GameManager.EntityFactory = (prefab, position, rotation) => new BasePlayer { OwnerID = 7 };
+        ItemManager.ItemFactory = (shortname, amount) => new Item { amount = amount, shortname = shortname };
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+
+        var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+        var player = Activator.CreateInstance(playerType);
+        Set(player, "AiPlayerId", "ai:los");
+        Set(player, "ServerId", "na-main");
+        Set(player, "DeclaredAi", true);
+        Set(player, "Status", "online");
+        var listType = typeof(List<>).MakeGenericType(playerType);
+        var players = (IList)Activator.CreateInstance(listType);
+        players.Add(player);
+        InvokeResult(agent, "Reconcile", players);
+
+        var avatars = (IDictionary)Get(agent, "avatars");
+        var avatar = avatars["ai:los"];
+        var attacker = (BasePlayer)Get(avatar, "Entity");
+        var victim = new BasePlayer
+        {
+            userID = 76561198000000003UL,
+            displayName = "Raider",
+            IsNpc = false,
+            IsConnected = true,
+            health = 40f,
+        };
+        victim.transform.position = attacker.transform.position;
+        BasePlayer.activePlayerList = new BasePlayer[] { victim };
+
+        BaseEntity.VisibilityCheck = (entity, origin, destination) => false;
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI does not attack through walls", victim.health == 40f);
+
+        BaseEntity.VisibilityCheck = null;
+        victim.SafeZone = true;
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI does not attack a player inside a safezone", victim.health == 40f);
+
+        victim.SafeZone = false;
+        InvokePrivate(agent, "CombatAvatars");
+        Check("AI attacks once line of sight and safezone allow it", victim.health < 40f);
+        BasePlayer.activePlayerList = Array.Empty<BasePlayer>();
+        BaseEntity.VisibilityCheck = null;
     }
 
     private static void AiDeathReported(string root)
