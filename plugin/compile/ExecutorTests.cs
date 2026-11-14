@@ -30,6 +30,7 @@ internal static class ExecutorTests
             CraftDropFallback(root);
             ActionAckPosted(root);
             BeachSpawnAndStarterItems(root);
+            DeathAndRespawn(root);
         }
         finally
         {
@@ -195,6 +196,60 @@ internal static class ExecutorTests
         Check("new AI starts with rock and torch in the belt",
             basePlayer != null
             && basePlayer.inventory.containerBelt.items.Select(item => item.shortname).SequenceEqual(new[] { "rock", "torch" }));
+    }
+
+    private static void DeathAndRespawn(string root)
+    {
+        var agent = NewAgent(Path.Combine(root, "respawn.jsonl"), ownerId: 7, allowUnowned: false);
+        var config = Get(agent, "config");
+        Set(config, "SpawnOnBeach", true);
+        Set(config, "RespawnSeconds", 5f);
+        Set(config, "StarterItems", new List<string> { "rock", "torch" });
+        ServerMgr.BeachSpawn = new Vector3(111f, 3f, 222f);
+        var spawnCount = 0;
+        GameManager.EntityFactory = (prefab, position, rotation) =>
+        {
+            spawnCount++;
+            var spawned = new BasePlayer { OwnerID = 7 };
+            spawned.inventory.containerBelt.items.Add(new Item { amount = 1, shortname = "pistol" });
+            return spawned;
+        };
+        ItemManager.ItemFactory = (shortname, amount) => new Item { amount = amount, shortname = shortname };
+
+        var playerType = typeof(KobaGenesisAgent).GetNestedType("BridgePlayer", BindingFlags.NonPublic);
+        var player = Activator.CreateInstance(playerType);
+        Set(player, "AiPlayerId", "ai:respawn");
+        Set(player, "ServerId", "na-main");
+        Set(player, "DeclaredAi", true);
+        Set(player, "Status", "online");
+        var listType = typeof(List<>).MakeGenericType(playerType);
+        var players = (IList)Activator.CreateInstance(listType);
+        players.Add(player);
+
+        InvokeResult(agent, "Reconcile", players);
+        var avatars = (IDictionary)Get(agent, "avatars");
+        var avatar = avatars["ai:respawn"];
+        var first = (BasePlayer)Get(avatar, "Entity");
+        Check("AI spawns before death", first != null && spawnCount == 1);
+
+        first.Dead = true;
+        InvokePrivate(agent, "RespawnAvatars");
+        Check("killed AI waits for its respawn delay", spawnCount == 1);
+
+        Set(avatar, "RespawnAtUtc", DateTime.UtcNow.AddSeconds(-1));
+        InvokePrivate(agent, "RespawnAvatars");
+        var secondAvatar = avatars["ai:respawn"];
+        var second = (BasePlayer)Get(secondAvatar, "Entity");
+        Check("killed AI respawns at the beach",
+            second != null
+            && !ReferenceEquals(first, second)
+            && spawnCount == 2
+            && Math.Abs(second.transform.position.x - 111f) < 0.01f
+            && Math.Abs(second.transform.position.y - 3f) < 0.01f
+            && Math.Abs(second.transform.position.z - 222f) < 0.01f);
+        Check("respawned AI starts with rock and torch only",
+            second != null
+            && second.inventory.containerBelt.items.Select(item => item.shortname).SequenceEqual(new[] { "rock", "torch" }));
     }
 
     private static BuildingBlock NewBlock(ulong ownerId)

@@ -30,6 +30,7 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
      "Spawn radius": 40,
     "Spawn on beach": true,
     "Starter items": ["rock", "torch"],
+     "Respawn seconds": 5,
      "Maximum avatars": 32,
      "Movement meters per second": 1.5,
     "Chat prefix": "[AI] ",
@@ -68,6 +69,9 @@ not create Steam accounts, fake SteamID64 values, or present NPCs as humans.
 - Clears any prefab/NPC loadout, then gives each newly spawned AI only the
   starter belt loadout `rock` and `torch`, just like a fresh player. Configure
   `Starter items` to change it; keep the default for vanilla-style starts.
+- Detects killed or destroyed AI avatars, waits `Respawn seconds` (default 5),
+  then respawns them at the beach with the same starter kit. A one-second
+  respawn timer runs independently of snapshot writes.
 - Moves avatars toward deterministic points near their beach spawn point.
 - Removes avatars when the player goes offline or leaves this server.
 - When `Execute adaptive actions` is true, consumes resource-paid

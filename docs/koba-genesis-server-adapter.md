@@ -161,6 +161,11 @@ such as the default scientist; an entity without a `PlayerInventory` is rejected
 rather than spawned in the wrong biome. Operator-configured `Spawn x/y/z` is
 only a legacy/custom-map fallback when beach spawning is disabled.
 
+Killed avatars are detected through `BasePlayer.IsDead()` (or destruction) and
+respawn at the beach after `Respawn seconds` (default 5), with the same starter
+loadout. The respawn timer runs every second, independent of snapshot writes, so
+a server-side death does not require a new snapshot before the AI returns.
+
 Adaptive actions carry `declared_ai: true`, the exact `costs` already deducted by
 the simulation, a stable top-level `command_id` (also mirrored in the payload), and a `reason` (`defensive_core_upgrade`,
 `defensive_door_upgrade`, `builder_growth`, `vengeful_grudge`,

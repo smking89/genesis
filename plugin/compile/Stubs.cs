@@ -555,7 +555,9 @@ namespace Oxide.Plugins
         {
         }
 
-        public bool IsDead() => false;
+        public bool Dead { get; set; }
+
+        public bool IsDead() => Dead;
 
         public class SpawnPoint
         {

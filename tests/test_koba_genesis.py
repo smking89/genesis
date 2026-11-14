@@ -526,6 +526,9 @@ def test_game_side_agent_source_reconciles_declared_ai() -> None:
     assert "StarterItems" in source
     assert '"rock", "torch"' in source
     assert "player.inventory.Strip()" in source
+    assert "RespawnSeconds" in source
+    assert "RespawnAvatars" in source
+    assert "player.IsDead()" in source
 
 
 def test_http_adapter_posts_contract_and_token() -> None:

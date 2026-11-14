@@ -41,6 +41,7 @@ namespace Oxide.Plugins
             [JsonProperty("Spawn radius")] public float SpawnRadius = 40f;
             [JsonProperty("Spawn on beach")] public bool SpawnOnBeach = true;
             [JsonProperty("Starter items")] public List<string> StarterItems = new List<string> { "rock", "torch" };
+            [JsonProperty("Respawn seconds")] public float RespawnSeconds = 5f;
             [JsonProperty("Maximum avatars")] public int MaxAvatars = 32;
             [JsonProperty("Movement meters per second")] public float MoveSpeed = 1.5f;
             [JsonProperty("Chat prefix")] public string ChatPrefix = "[AI] ";
@@ -116,6 +117,7 @@ namespace Oxide.Plugins
             public BaseEntity Entity;
             public Vector3 Target;
             public Vector3 Home;
+            public DateTime RespawnAtUtc = DateTime.MinValue;
         }
 
         public class ActionReceipt
@@ -161,6 +163,7 @@ namespace Oxide.Plugins
             if (config.MaxAvatars < 1) config.MaxAvatars = 1;
             if (config.SpawnRadius < 4f) config.SpawnRadius = 4f;
             if (config.StarterItems == null) config.StarterItems = new List<string> { "rock", "torch" };
+            if (config.RespawnSeconds < 0f) config.RespawnSeconds = 0f;
             if (config.MoveSpeed <= 0f) config.MoveSpeed = 1.5f;
             if (config.MaxActionDistance <= 0f) config.MaxActionDistance = 6f;
             if (string.IsNullOrEmpty(config.ExpansionPrefab)) config.ExpansionPrefab = "assets/prefabs/building core/foundation/foundation.prefab";
@@ -187,6 +190,7 @@ namespace Oxide.Plugins
             LoadActionReceipts();
             timer.Every(2f, ScanSnapshot);
             timer.Every(1f, MoveAvatars);
+            timer.Every(1f, RespawnAvatars);
             Puts($"KobaGenesisAgent ready: watching {snapshotPath} for server {config.ServerId}.");
         }
 
@@ -245,11 +249,14 @@ namespace Oxide.Plugins
                 bridgePlayers[player.AiPlayerId] = player;
                 if (keep.Count >= config.MaxAvatars) break;
                 keep.Add(player.AiPlayerId);
-                if (avatars.ContainsKey(player.AiPlayerId)) continue;
-                var entity = CreateAvatar(player);
-                if (entity == null) continue;
-                var home = entity.transform.position;
-                avatars[player.AiPlayerId] = new Avatar { Entity = entity, Target = home, Home = home };
+                if (avatars.TryGetValue(player.AiPlayerId, out var existing))
+                {
+                    if (NeedsRespawn(existing)) ScheduleRespawn(existing, player.AiPlayerId);
+                    continue;
+                }
+                var avatar = SpawnAvatar(player);
+                if (avatar == null) continue;
+                avatars[player.AiPlayerId] = avatar;
                 if (config.Verbose) Puts($"[KOBA AI] spawned {player.AiPlayerId} ({player.Activity}).");
             }
             foreach (var id in avatars.Keys.ToList())
@@ -258,6 +265,51 @@ namespace Oxide.Plugins
                 var avatar = avatars[id];
                 if (avatar?.Entity != null && !avatar.Entity.IsDestroyed) avatar.Entity.Kill();
                 avatars.Remove(id);
+            }
+        }
+
+        private Avatar SpawnAvatar(BridgePlayer player)
+        {
+            var entity = CreateAvatar(player);
+            if (entity == null) return null;
+            var home = entity.transform.position;
+            return new Avatar { Entity = entity, Target = home, Home = home };
+        }
+
+        private static bool NeedsRespawn(Avatar avatar)
+        {
+            var entity = avatar?.Entity;
+            if (entity == null || entity.IsDestroyed) return true;
+            var player = entity as BasePlayer;
+            return player != null && player.IsDead();
+        }
+
+        private void ScheduleRespawn(Avatar avatar, string aiPlayerId)
+        {
+            if (avatar == null || avatar.RespawnAtUtc != DateTime.MinValue) return;
+            avatar.RespawnAtUtc = DateTime.UtcNow.AddSeconds(config.RespawnSeconds);
+            if (config.Verbose) Puts($"[KOBA AI] {aiPlayerId} died; respawning in {config.RespawnSeconds:0.#}s.");
+        }
+
+        private void RespawnAvatars()
+        {
+            foreach (var id in avatars.Keys.ToList())
+            {
+                var avatar = avatars[id];
+                if (!NeedsRespawn(avatar)) continue;
+                if (avatar.RespawnAtUtc == DateTime.MinValue) ScheduleRespawn(avatar, id);
+                if (DateTime.UtcNow < avatar.RespawnAtUtc) continue;
+
+                BridgePlayer player;
+                if (!bridgePlayers.TryGetValue(id, out player)) continue;
+                var replacement = SpawnAvatar(player);
+                if (replacement == null)
+                {
+                    avatar.RespawnAtUtc = DateTime.UtcNow.AddSeconds(Math.Max(2f, config.RespawnSeconds));
+                    continue;
+                }
+                avatars[id] = replacement;
+                if (config.Verbose) Puts($"[KOBA AI] respawned {id} on the beach.");
             }
         }
 
@@ -356,6 +408,8 @@ namespace Oxide.Plugins
             {
                 var entity = avatar?.Entity;
                 if (entity == null || entity.IsDestroyed) continue;
+                var player = entity as BasePlayer;
+                if (player != null && player.IsDead()) continue;
                 var position = entity.transform.position;
                 var offset = avatar.Target - position;
                 if (offset.sqrMagnitude < 0.25f)
