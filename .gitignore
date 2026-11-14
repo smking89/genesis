@@ -7,3 +7,7 @@ output/
 plugin/compile/bin/
 plugin/compile/obj/
 .DS_Store
+
+# CI test output
+reports/
+executor-tests.log

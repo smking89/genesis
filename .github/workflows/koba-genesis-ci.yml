@@ -2,19 +2,21 @@ name: koba-genesis-ci
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: koba-genesis-${{ github.workflow }}-${{ github.ref }}
+  group: koba-genesis-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   python:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -25,9 +27,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
 
       - name: Install checks
-        run: python -m pip install --upgrade pip pytest ruff
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt
 
       - name: Ruff
         run: >-
@@ -35,13 +41,59 @@ jobs:
           koba_genesis
           tests
           scripts/koba_client_harness.py
+          scripts/smoke_koba_genesis_service.py
 
       - name: Python tests
-        run: python -m pytest -q
+        env:
+          PYTEST_REPORT: reports/pytest-${{ matrix.python-version }}.xml
+        run: |
+          mkdir -p reports
+          python -m pytest -q --junitxml="$PYTEST_REPORT"
+
+      - name: Publish pytest summary
+        if: always()
+        env:
+          PYTEST_REPORT: reports/pytest-${{ matrix.python-version }}.xml
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          report = Path(os.environ["PYTEST_REPORT"])
+          if not report.exists():
+              print(f"No pytest report at {report}; tests may not have started.")
+              raise SystemExit(0)
+
+          root = ElementTree.parse(report).getroot()
+          suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+          counts = {
+              key: sum(int(suite.get(key, "0")) for suite in suites)
+              for key in ("tests", "failures", "errors", "skipped")
+          }
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as output:
+              output.write(f"### Python {os.environ['PYTHON_VERSION']}\n\n")
+              output.write(
+                  f"{counts['tests']} tests, {counts['failures']} failures, "
+                  f"{counts['errors']} errors, {counts['skipped']} skipped\n"
+              )
+          PY
+
+      - name: Upload pytest report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-${{ matrix.python-version }}
+          path: reports/pytest-${{ matrix.python-version }}.xml
+          if-no-files-found: warn
+          retention-days: 7
 
   panel-javascript:
     name: Panel JavaScript
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
@@ -67,9 +119,24 @@ jobs:
           PY
           node --check panel.js
 
+  service-smoke:
+    name: Service smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Start service and verify HTTP
+        run: python scripts/smoke_koba_genesis_service.py
+
   executor:
     name: Executor tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -81,7 +148,30 @@ jobs:
         run: dotnet build plugin/compile/KobaGenesisAgent.Stubs.csproj -v quiet --nologo
 
       - name: Executor harness
-        run: dotnet run --project plugin/compile/KobaGenesisAgent.ExecutorTests.csproj --nologo
+        run: |
+          set -o pipefail
+          dotnet run --project plugin/compile/KobaGenesisAgent.ExecutorTests.csproj --nologo 2>&1 | tee executor-tests.log
+
+      - name: Publish executor summary
+        if: always()
+        run: |
+          if [ -f executor-tests.log ]; then
+            {
+              echo "### Executor tests"
+              echo '```'
+              tail -20 executor-tests.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload executor log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: executor-tests
+          path: executor-tests.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Bridge stub compile
         run: dotnet build plugin/compile/KobaGenesisBridge.Stubs.csproj -v quiet --nologo

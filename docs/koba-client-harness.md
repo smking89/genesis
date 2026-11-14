@@ -83,4 +83,5 @@ client connects, run the Genesis client checks:
 
 This harness is also the correct place to add platform-specific input automation
 later; it should remain explicit about which real client and display session it
-is controlling.
+is controlling. See [`koba-real-client-ci.md`](koba-real-client-ci.md) for the
+planned self-hosted CI path.

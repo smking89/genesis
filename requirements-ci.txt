@@ -1,0 +1,4 @@
+# Keep CI checks pinned so a release cannot change behavior between runs.
+# Update these deliberately, together with the workflow.
+pytest==9.2.0
+ruff==0.17.5
