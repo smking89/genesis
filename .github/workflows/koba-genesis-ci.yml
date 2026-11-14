@@ -1,0 +1,87 @@
+name: koba-genesis-ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: koba-genesis-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install checks
+        run: python -m pip install --upgrade pip pytest ruff
+
+      - name: Ruff
+        run: >-
+          python -m ruff check
+          koba_genesis
+          tests
+          scripts/koba_client_harness.py
+
+      - name: Python tests
+        run: python -m pytest -q
+
+  panel-javascript:
+    name: Panel JavaScript
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Render panel and check JavaScript
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          from koba_genesis.panel import render_panel
+
+          html = render_panel()
+          start = html.index("<script>") + len("<script>")
+          end = html.index("</script>", start)
+          Path("panel.js").write_text(html[start:end], encoding="utf-8")
+          PY
+          node --check panel.js
+
+  executor:
+    name: Executor tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Stub compile
+        run: dotnet build plugin/compile/KobaGenesisAgent.Stubs.csproj -v quiet --nologo
+
+      - name: Executor harness
+        run: dotnet run --project plugin/compile/KobaGenesisAgent.ExecutorTests.csproj --nologo
+
+      - name: Bridge stub compile
+        run: dotnet build plugin/compile/KobaGenesisBridge.Stubs.csproj -v quiet --nologo
