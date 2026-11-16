@@ -1,0 +1,689 @@
+{
+  "games": [
+    {
+      "capabilities": {
+        "package": false,
+        "placements": true,
+        "prefabs": false,
+        "skins": false,
+        "terrain": false
+      },
+      "engine_tested": false,
+      "id": "gmod",
+      "legal": {
+        "distribution": "workshop-or-fastdl",
+        "monetization": "free-content",
+        "notes": "VMF is a source format; a playable map needs compilation and native Source content."
+      },
+      "name": "Garry's Mod",
+      "native": false,
+      "notes": "Structural VMF with a floor and named info_target markers; no invented Source models.",
+      "outputs": [
+        ".vmf"
+      ],
+      "requirements": {
+        "asset_mapping": "required-for-native-models",
+        "client_mod": "none",
+        "external_tools": [
+          "Source SDK: vbsp, vvis, vrad"
+        ],
+        "game_version": "required",
+        "server_mod": "none"
+      },
+      "research": {
+        "blockers": [
+          "No vbsp/vvis/vrad run or compiled BSP load test on this machine.",
+          "No Source model/material mapping, so prefabs are info_target markers rather than props."
+        ],
+        "formats": [
+          "VMF source map",
+          "BSP after vbsp/vvis/vrad",
+          "VMT/VTF materials and MDL models"
+        ],
+        "next_step": "Run the VMF through Source SDK, load the BSP in Garry's Mod, then record the tool output as a fixture.",
+        "sources": [
+          {
+            "label": "Valve VMF format",
+            "url": "https://developer.valvesoftware.com/wiki/VMF_(Valve_Map_Format)"
+          },
+          {
+            "label": "Source BSP format",
+            "url": "https://developer.valvesoftware.com/wiki/BSP_(Source)"
+          },
+          {
+            "label": "GMod Workshop addons",
+            "url": "https://wiki.facepunch.com/gmod/Workshop_Addon_Creation"
+          }
+        ]
+      },
+      "status": "experimental"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": true,
+        "prefabs": false,
+        "skins": false,
+        "terrain": false
+      },
+      "engine_tested": false,
+      "id": "dayz",
+      "legal": {
+        "distribution": "workshop-signed-pbo",
+        "monetization": "non-commercial",
+        "notes": "Native terrain needs .wrp, config.cpp, Central Economy files and PBO signing."
+      },
+      "name": "DayZ",
+      "native": false,
+      "notes": "Koba placement interchange only; not a native map or mapgroupproto.xml. A real map needs Terrain Builder, config.cpp and PBO signing.",
+      "outputs": [
+        ".json",
+        ".xml"
+      ],
+      "requirements": {
+        "asset_mapping": "required",
+        "client_mod": "required",
+        "external_tools": [
+          "DayZ Tools",
+          "Terrain Builder",
+          "Addon Builder"
+        ],
+        "game_version": "required",
+        "server_mod": "required"
+      },
+      "research": {
+        "blockers": [
+          "The adapter is a placement interchange, not a native map or mapgroupproto.xml.",
+          "No Terrain Builder project, config.cpp, CE setup or PBO signing."
+        ],
+        "formats": [
+          "koba-dayz-placements JSON/XML",
+          "Terrain Builder .wrp",
+          "config.cpp, Central Economy files and signed PBO"
+        ],
+        "next_step": "Build a small Terrain Builder map, import the placements, and test the signed PBO on a server.",
+        "sources": [
+          {
+            "label": "DayZ modding basics",
+            "url": "https://community.bistudio.com/wiki/DayZ:Modding_Basics"
+          },
+          {
+            "label": "DayZ terrain sample",
+            "url": "https://community.bistudio.com/wiki/DayZ:Terrain_sample"
+          },
+          {
+            "label": "DayZ EULA",
+            "url": "https://www.bohemia.net/en/licenses/dayz-end-user-license"
+          }
+        ]
+      },
+      "status": "experimental"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": true,
+        "prefabs": false,
+        "skins": false,
+        "terrain": false
+      },
+      "engine_tested": false,
+      "id": "valheim",
+      "legal": {
+        "distribution": "thunderstore-nexus",
+        "monetization": "unknown",
+        "notes": "No official mod API or Workshop; VBuild is a community blueprint format."
+      },
+      "name": "Valheim",
+      "native": false,
+      "notes": "VBuild-style piece transforms; map source prefabs to Valheim piece names before deployment.",
+      "outputs": [
+        ".json"
+      ],
+      "requirements": {
+        "asset_mapping": "required",
+        "client_mod": "required",
+        "external_tools": [
+          "BepInEx",
+          "PlanBuild or BuildShare"
+        ],
+        "game_version": "required",
+        "server_mod": "required"
+      },
+      "research": {
+        "blockers": [
+          "VBuild is a community blueprint format, not a native world save.",
+          "No BepInEx client or dedicated-server load test."
+        ],
+        "formats": [
+          "VBuild-style blueprint JSON",
+          "Better Continents heightmap PNG",
+          "BepInEx client/server assets"
+        ],
+        "next_step": "Test the blueprint with PlanBuild/BuildShare on a matching Valheim version and record both client and server loads.",
+        "sources": [
+          {
+            "label": "Valheim 1.0 FAQ",
+            "url": "https://valheim.com/support/valheim-1-0-faq"
+          },
+          {
+            "label": "Better Continents heightmaps",
+            "url": "https://jerekuusela.github.io/BetterContinents-Docs/settings/heightmap.html"
+          },
+          {
+            "label": "PlanBuild",
+            "url": "https://github.com/sirskunkalot/PlanBuild"
+          }
+        ]
+      },
+      "status": "experimental"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": false,
+        "prefabs": false,
+        "skins": true,
+        "terrain": true
+      },
+      "engine_tested": false,
+      "id": "minecraft",
+      "legal": {
+        "distribution": "world-or-data-pack",
+        "monetization": "restricted",
+        "notes": "Player skins are account-bound; use resource packs or mannequin/NPC profiles."
+      },
+      "name": "Minecraft Java Edition",
+      "native": false,
+      "notes": "Structure NBT plus worldgen data pack; player skins are account-bound. Needs a version-pinned DataVersion fixture.",
+      "outputs": [
+        ".nbt",
+        "data pack"
+      ],
+      "requirements": {
+        "asset_mapping": "required",
+        "client_mod": "optional-for-resource-pack",
+        "external_tools": [
+          "Java Edition data/resource pack tooling"
+        ],
+        "game_version": "required",
+        "server_mod": "required-for-world"
+      },
+      "research": {
+        "blockers": [
+          "No version-pinned DataVersion fixture.",
+          "Player skins are account-bound; a resource pack or NPC profile is required."
+        ],
+        "formats": [
+          "Structure .nbt",
+          "Worldgen data pack JSON",
+          "Resource-pack skin PNG"
+        ],
+        "next_step": "Pin one Java version, emit .nbt plus a data pack, and load it in a dedicated server.",
+        "sources": [
+          {
+            "label": "Structure file",
+            "url": "https://minecraft.wiki/w/Structure_file"
+          },
+          {
+            "label": "Data pack",
+            "url": "https://minecraft.wiki/w/Data_pack"
+          },
+          {
+            "label": "Skin",
+            "url": "https://minecraft.wiki/w/Skin"
+          }
+        ]
+      },
+      "status": "planned"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": false,
+        "prefabs": false,
+        "skins": true,
+        "terrain": false
+      },
+      "engine_tested": false,
+      "id": "palworld",
+      "legal": {
+        "distribution": "steam-workshop",
+        "monetization": "unknown",
+        "notes": "Asset-replacement .pak mods only; no supported custom-map path found."
+      },
+      "name": "Palworld",
+      "native": false,
+      "notes": "Official loader and Workshop support asset-replacement .pak mods; no supported custom-map path found.",
+      "outputs": [
+        ".pak"
+      ],
+      "requirements": {
+        "asset_mapping": "required",
+        "client_mod": "required",
+        "external_tools": [
+          "Palworld mod uploader",
+          "UE4SS or PalSchema"
+        ],
+        "game_version": "required",
+        "server_mod": "optional"
+      },
+      "research": {
+        "blockers": [
+          "No supported world/map editor or package path was found.",
+          "Skin replacement still needs a cooked .pak and Workshop test."
+        ],
+        "formats": [
+          "UE .pak asset replacement",
+          "No supported custom-map package"
+        ],
+        "next_step": "Keep this skin-only; do not promise maps until Pocketpair ships a supported world pipeline.",
+        "sources": [
+          {
+            "label": "Palworld mod uploader",
+            "url": "https://github.com/pocketpairjp/PalworldModUploader"
+          },
+          {
+            "label": "Publishing docs",
+            "url": "https://pwmodding.wiki/docs/developers/mod-publishing/workshop/introduction"
+          },
+          {
+            "label": "Steam Workshop",
+            "url": "https://steamcommunity.com/app/1623730/workshop"
+          }
+        ]
+      },
+      "status": "planned"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": true,
+        "prefabs": false,
+        "skins": true,
+        "terrain": true
+      },
+      "engine_tested": false,
+      "id": "project_zomboid",
+      "legal": {
+        "distribution": "steam-workshop",
+        "monetization": "prohibited",
+        "notes": "Mods may not be sold; textures are feasible, new meshes need rigging and FBX/GLB validation."
+      },
+      "name": "Project Zomboid",
+      "native": false,
+      "notes": "Raster terrain through WorldEd; Build 42 exports 256x256 cells from 300x300 source cells.",
+      "outputs": [
+        "BMP/PNG",
+        ".lotheader",
+        ".lotpack",
+        ".bin"
+      ],
+      "requirements": {
+        "asset_mapping": "required",
+        "client_mod": "required",
+        "external_tools": [
+          "WorldEd",
+          "TileZed",
+          "BuildingEd"
+        ],
+        "game_version": "required",
+        "server_mod": "required"
+      },
+      "research": {
+        "blockers": [
+          "No WorldEd cell export test.",
+          "Build 42 cell sizes and format versions need a pinned fixture."
+        ],
+        "formats": [
+          "BMP/PNG source cells",
+          "WorldEd .lotheader/.lotpack/.bin",
+          "Texture XML plus 256x256 PNG"
+        ],
+        "next_step": "Emit a 300x300 source cell, drive WorldEd, and load the exported cell on a Build 42 server.",
+        "sources": [
+          {
+            "label": "Project Zomboid mapping",
+            "url": "https://pzwiki.net/wiki/Mapping"
+          },
+          {
+            "label": "File formats",
+            "url": "https://pzwiki.net/wiki/File_formats"
+          },
+          {
+            "label": "Modding policy",
+            "url": "https://projectzomboid.com/blog/modding-policy"
+          }
+        ]
+      },
+      "status": "planned"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": false,
+        "prefabs": false,
+        "skins": true,
+        "terrain": true
+      },
+      "engine_tested": false,
+      "id": "conan_exiles",
+      "legal": {
+        "distribution": "steam-workshop",
+        "monetization": "prohibited",
+        "notes": "EULA requires free distribution and every client needs identical mods in load order."
+      },
+      "name": "Conan Exiles",
+      "native": false,
+      "notes": "DevKit custom maps since 2.0; clients need identical mods and the EULA forbids paid distribution.",
+      "outputs": [
+        ".pak",
+        "modinfo.json"
+      ],
+      "requirements": {
+        "asset_mapping": "required",
+        "client_mod": "required",
+        "external_tools": [
+          "Conan Exiles DevKit"
+        ],
+        "game_version": "required",
+        "server_mod": "required"
+      },
+      "research": {
+        "blockers": [
+          "No DevKit cook or per-patch recook pipeline.",
+          "Every client needs identical mods in load order."
+        ],
+        "formats": [
+          "DevKit .pak",
+          "modinfo.json"
+        ],
+        "next_step": "Only start after a DevKit cook and client/server load test are affordable.",
+        "sources": [
+          {
+            "label": "Conan Exiles modding",
+            "url": "https://exiles-enhanced.inflexion.io/modding/"
+          },
+          {
+            "label": "Conan Exiles EULA",
+            "url": "https://cdn.funcom.com/legal/Exiles_EULA.pdf"
+          }
+        ]
+      },
+      "status": "planned"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": false,
+        "prefabs": false,
+        "skins": true,
+        "terrain": true
+      },
+      "engine_tested": false,
+      "id": "ark",
+      "legal": {
+        "distribution": "curseforge",
+        "monetization": "allowed",
+        "notes": "Best official commercial path; World Partition maps and custom cosmetics are supported."
+      },
+      "name": "ARK: Survival Ascended",
+      "native": false,
+      "notes": "UE5 DevKit with World Partition maps and CurseForge cloud cooking; strongest official commercial path.",
+      "outputs": [
+        "UE plugin/mod package"
+      ],
+      "requirements": {
+        "asset_mapping": "required",
+        "client_mod": "optional",
+        "external_tools": [
+          "ARK DevKit (UE5)",
+          "CurseForge cloud cooking"
+        ],
+        "game_version": "required",
+        "server_mod": "required"
+      },
+      "research": {
+        "blockers": [
+          "No UE5 DevKit or CurseForge cloud cook.",
+          "World Partition maps are large and version-sensitive."
+        ],
+        "formats": [
+          "UE5 World Partition map mod",
+          "CurseForge cooked package"
+        ],
+        "next_step": "Scope the DevKit and cook costs before writing an adapter; this is the strongest paid path.",
+        "sources": [
+          {
+            "label": "ARK creating new maps",
+            "url": "https://devkit.studiowildcard.com/getting-started/creating-new-maps"
+          },
+          {
+            "label": "CurseForge creator guide",
+            "url": "https://support.curseforge.com/support/solutions/articles/9000232897-ark-survival-ascended-creators-getting-started"
+          }
+        ]
+      },
+      "status": "planned"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": false,
+        "prefabs": true,
+        "skins": true,
+        "terrain": true
+      },
+      "engine_tested": false,
+      "id": "7_days_to_die",
+      "legal": {
+        "distribution": "mods-folder-or-nexus",
+        "monetization": "unknown",
+        "notes": "EAC must be off for DLLs; asset bundles and icons need client installation."
+      },
+      "name": "7 Days to Die",
+      "native": false,
+      "notes": "Versioned TTS voxel/prefab data plus RWG config and world folder; asset bundles need client install.",
+      "outputs": [
+        ".tts",
+        ".xml",
+        "world folder"
+      ],
+      "requirements": {
+        "asset_mapping": "required",
+        "client_mod": "required-for-assets",
+        "external_tools": [
+          "Prefab Editor",
+          "World Editor",
+          "Unity asset bundle tooling"
+        ],
+        "game_version": "required",
+        "server_mod": "required"
+      },
+      "research": {
+        "blockers": [
+          "No TTS/world load test.",
+          "Asset bundles require EAC-off clients."
+        ],
+        "formats": [
+          ".tts prefab",
+          "RWG XML",
+          "Unity asset bundle"
+        ],
+        "next_step": "Write a minimal TTS prefab and RWG config, then load the world folder in a test client.",
+        "sources": [
+          {
+            "label": "7DTD prefabs",
+            "url": "https://7daystodie.wiki.gg/wiki/Prefabs"
+          },
+          {
+            "label": "RWG configuration",
+            "url": "https://wiki.7d2d.net/guides/advanced-rwg-configuration.html"
+          },
+          {
+            "label": "Mod structure",
+            "url": "https://7daystodie.wiki.gg/wiki/Mod_Structure"
+          }
+        ]
+      },
+      "status": "planned"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": false,
+        "prefabs": false,
+        "skins": false,
+        "terrain": false
+      },
+      "engine_tested": false,
+      "id": "v_rising",
+      "legal": {
+        "distribution": "none",
+        "monetization": "unknown",
+        "notes": "No official map/world format; fixed Unity DOTS world. Do not build generated maps."
+      },
+      "name": "V Rising",
+      "native": false,
+      "notes": "No official map/world format; fixed Unity DOTS world. Not viable for generated maps.",
+      "outputs": [],
+      "requirements": {
+        "asset_mapping": "none",
+        "client_mod": "required-for-cosmetics",
+        "external_tools": [],
+        "game_version": "required",
+        "server_mod": "none"
+      },
+      "research": {
+        "blockers": [
+          "Fixed Unity DOTS world with no official map format.",
+          "Client-only cosmetics are fragile and not a commercial path."
+        ],
+        "formats": [
+          "No official map/world format",
+          "Client-side texture replacement only"
+        ],
+        "next_step": "Do not build generated maps; revisit only if Stunlock ships an official world pipeline.",
+        "sources": [
+          {
+            "label": "V Rising mod wiki FAQ",
+            "url": "https://wiki.vrisingmods.com/community/faq.html"
+          },
+          {
+            "label": "V Rising world maps",
+            "url": "https://wiki.vrisingmods.com/user/world-maps.html"
+          },
+          {
+            "label": "V Rising terms",
+            "url": "https://cdn.stunlock.com/legal/Terms_of_Service_VRising.pdf"
+          }
+        ]
+      },
+      "status": "planned"
+    },
+    {
+      "capabilities": {
+        "package": false,
+        "placements": false,
+        "prefabs": false,
+        "skins": false,
+        "terrain": false
+      },
+      "engine_tested": false,
+      "id": "enshrouded",
+      "legal": {
+        "distribution": "none",
+        "monetization": "prohibited",
+        "notes": "No official mod support; terms prohibit mods and reverse engineering. Do not build."
+      },
+      "name": "Enshrouded",
+      "native": false,
+      "notes": "No official mod support; terms prohibit mods and reverse engineering. Do not build.",
+      "outputs": [],
+      "requirements": {
+        "asset_mapping": "none",
+        "client_mod": "none",
+        "external_tools": [],
+        "game_version": "required",
+        "server_mod": "none"
+      },
+      "research": {
+        "blockers": [
+          "Terms prohibit mods and reverse engineering.",
+          "No official mod support or editor."
+        ],
+        "formats": [
+          "No supported map or skin format",
+          "Baked voxel world files"
+        ],
+        "next_step": "Do not build or distribute an adapter unless the terms change.",
+        "sources": [
+          {
+            "label": "Enshrouded FAQ",
+            "url": "https://enshrouded.zendesk.com/hc/en-us/articles/9223654187805-Frequently-Asked-Questions"
+          },
+          {
+            "label": "Enshrouded terms",
+            "url": "https://www.enshrouded.com/en-US/eula"
+          }
+        ]
+      },
+      "status": "planned"
+    },
+    {
+      "capabilities": {
+        "package": true,
+        "placements": true,
+        "prefabs": true,
+        "skins": true,
+        "terrain": true
+      },
+      "engine_tested": true,
+      "id": "rust",
+      "legal": {
+        "distribution": "koba-library-or-server",
+        "monetization": "allowed",
+        "notes": "Native Rust path lives outside this adapter registry."
+      },
+      "name": "Rust",
+      "native": true,
+      "notes": "Native path already lives in koba_engine/src; use the Rust builders instead of this adapter.",
+      "outputs": [
+        ".map",
+        ".prefab"
+      ],
+      "requirements": {
+        "asset_mapping": "native-rust-prefab-catalog",
+        "client_mod": "none",
+        "external_tools": [
+          "koba_engine Rust builders"
+        ],
+        "game_version": "required",
+        "server_mod": "none"
+      },
+      "research": {
+        "blockers": [
+          "Uses the native Rust builders, not this cross-game adapter contract."
+        ],
+        "formats": [
+          "Native .map",
+          "Native .prefab",
+          "Native PBR skin sets"
+        ],
+        "next_step": "Keep the native pipeline as the reference implementation for adapter parity.",
+        "sources": [
+          {
+            "label": "RustEdit",
+            "url": "https://www.rustedit.io/"
+          },
+          {
+            "label": "Facepunch Rust wiki",
+            "url": "https://wiki.facepunch.com/rust/"
+          }
+        ]
+      },
+      "status": "planned"
+    }
+  ],
+  "schema_version": 1
+}

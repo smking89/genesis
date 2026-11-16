@@ -39,6 +39,7 @@ from .models import (
     ServerRecord,
 )
 from .network import NetworkBrain
+from .research import ResearchError, game_detail, list_games, registry_document, summary
 from .scale import IdentityLeaseRegistry, RetentionPolicy, ScaleCounters
 from .service import GenesisService
 from .signing import ReplayGuard, sign_command, sign_events, verify_command
@@ -86,7 +87,12 @@ __all__ = [
     "migrate_state",
     "NetworkBrain",
     "ReplayGuard",
+    "ResearchError",
     "RetentionPolicy",
+    "game_detail",
+    "list_games",
+    "registry_document",
+    "summary",
     "ScenarioCase",
     "ScenarioResult",
     "ScaleCounters",

@@ -12,6 +12,7 @@ from .adapter import build_snapshot, create_adapter, translate_event
 from .engine import GenesisEngine
 from .evaluation import ScenarioCase, run_scenario
 from .models import GenesisEvent
+from .research import registry_document
 from .service import (
     GenesisService,
     default_state_path,
@@ -86,6 +87,8 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--ticks", type=int, default=24)
     evaluate.add_argument("--config", type=Path)
     evaluate.add_argument("--json", action="store_true")
+    research = sub.add_parser("research", help="show the cross-game adapter research registry")
+    research.add_argument("--json", action="store_true", help="print the full registry document")
     return parser
 
 
@@ -370,6 +373,17 @@ def run_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_research(args: argparse.Namespace) -> int:
+    document = registry_document()
+    if args.json:
+        print(json.dumps(document, indent=2, sort_keys=True))
+        return 0
+    for game in document["games"]:
+        capabilities = ", ".join(name for name, on in game["capabilities"].items() if on) or "none"
+        print(f"{game['status']:12} {game['name']:24} {game['id']:18} {capabilities}")
+    return 0
+
+
 def main() -> int:
     args = build_parser().parse_args()
     if args.command == "demo":
@@ -382,6 +396,8 @@ def main() -> int:
         return run_receipts(args)
     if args.command == "eval":
         return run_eval(args)
+    if args.command == "research":
+        return run_research(args)
     return 2
 
 

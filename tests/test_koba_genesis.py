@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
@@ -34,6 +35,12 @@ from koba_genesis.models import (
 )
 from koba_genesis.network import NetworkBrain
 from koba_genesis.panel import render_panel
+from koba_genesis.research import (
+    ResearchError,
+    game_detail,
+    registry_document,
+    summary,
+)
 from koba_genesis.service import (
     GenesisService,
     ServiceError,
@@ -419,6 +426,55 @@ def test_boost_service_auth_and_panel() -> None:
     assert "#f80801" in panel
     assert 'data-view="npcs"' in panel
     assert "brand-mark" in panel
+
+
+def test_research_registry_and_http_route() -> None:
+    document = registry_document()
+    assert document["schema_version"] == 1
+    assert len(document["games"]) == 12
+    assert summary()["engine_tested"] == 1
+    assert game_detail("gmod")["research"]["sources"]
+    assert game_detail("gmod")["status"] == "experimental"
+    with pytest.raises(ResearchError, match="unknown"):
+        game_detail("doom")
+
+    panel = render_panel()
+    assert 'data-view="research"' in panel
+    assert "Game research" in panel
+    assert "/v1/research/games" in panel
+
+    engine = GenesisEngine.demo(players=4, servers=2)
+    service = GenesisService(engine, LocalServerAdapter(), token="research-token")
+    server = make_server(service, port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    try:
+        with pytest.raises(HTTPError) as unauthorized:
+            urlopen(f"http://127.0.0.1:{port}/v1/research/games", timeout=3)
+        assert unauthorized.value.code == 401
+
+        request = Request(
+            f"http://127.0.0.1:{port}/v1/research/games",
+            headers={"Authorization": "Bearer research-token"},
+        )
+        with urlopen(request, timeout=3) as response:
+            payload = json.loads(response.read())
+        assert len(payload["games"]) == 12
+        assert payload["games"][0]["research"]["formats"]
+
+        request = Request(
+            f"http://127.0.0.1:{port}/v1/research/games/gmod",
+            headers={"Authorization": "Bearer research-token"},
+        )
+        with urlopen(request, timeout=3) as response:
+            detail = json.loads(response.read())
+        assert detail["game"]["id"] == "gmod"
+        assert detail["game"]["research"]["next_step"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
 
 
 def test_kobacore_batch_publishes_only_public_events(tmp_path: Path) -> None:
