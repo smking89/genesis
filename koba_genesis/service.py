@@ -14,7 +14,7 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .actions import ACTION_EVENT_KINDS, ActionLedger
 from .adapter import AdapterError, AdapterReceipt, ServerAdapter, build_snapshot, translate_event
@@ -23,6 +23,7 @@ from .engine import GenesisEngine
 from .hardware import HostMonitor
 from .models import GenesisEvent, ServerRecord
 from .panel import render_panel
+from .research import ResearchError, game_detail, registry_document
 from .scale import IdentityLeaseRegistry, ScaleCounters, prometheus_lines
 from .signing import sign_events
 from .telemetry import KobaCoreReceipt, KobaCoreTelemetrySink
@@ -660,6 +661,16 @@ def _handler(service: GenesisService) -> type[BaseHTTPRequestHandler]:
                 return
             if parsed.path == "/v1/leases":
                 self._json(200, service.leases.as_dict())
+                return
+            if parsed.path == "/v1/research/games":
+                self._json(200, registry_document())
+                return
+            if parsed.path.startswith("/v1/research/games/"):
+                game_id = unquote(parsed.path.removeprefix("/v1/research/games/"))
+                try:
+                    self._json(200, {"game": game_detail(game_id)})
+                except ResearchError:
+                    self._json(404, {"ok": False, "error": "research game not found"})
                 return
             if parsed.path == "/v1/servers":
                 rows = service.server_rows()

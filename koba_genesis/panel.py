@@ -556,6 +556,27 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .view-head h2 { margin: 8px 0 0; font-size: clamp(34px, 3.7vw, 52px); }
 .view-head p { max-width: 700px; margin: 5px 0 0; color: var(--muted); }
 .view-head .head-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.research-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.research-card { padding: 18px; }
+.research-card h3 { margin: 0; font-size: 18px; letter-spacing: -.045em; }
+.research-kicker { margin: 0 0 3px; color: var(--muted); font: 9px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.research-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.research-status { flex: 0 0 auto; padding: 4px 7px; border-radius: 7px; background: #f0f0e8; color: var(--muted); font: 700 8px var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+.research-status.experimental { background: #fff1d6; color: #9a5b00; }
+.research-status.implemented, .research-status.production { background: #e8f8ee; color: #18794e; }
+.research-note { min-height: 3.2em; margin: 10px 0; color: var(--muted); font-size: 11px; }
+.research-caps { display: flex; flex-wrap: wrap; gap: 5px; }
+.research-cap { padding: 3px 6px; border-radius: 6px; background: #f0f0e8; color: var(--muted); font: 8px var(--mono); text-transform: uppercase; }
+.research-cap.on { background: var(--accent-soft); color: var(--accent); }
+.research-card details { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.research-card summary { cursor: pointer; color: var(--ink); font: 700 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.research-card h4 { margin: 12px 0 4px; color: var(--muted); font: 700 8px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.research-card ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.research-card li { color: var(--muted); font-size: 10px; }
+.research-blockers li { padding: 5px 7px; border-radius: 6px; background: #fff7e8; color: #7c4a00; }
+.research-sources a { color: var(--accent); font-size: 10px; text-decoration: none; }
+.research-sources a:hover { text-decoration: underline; }
+.research-foot { margin: 12px 0 0; color: var(--muted); font: 8px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, .72fr); gap: 14px; align-items: start; }
 .setup-stack { display: flex; flex-direction: column; gap: 14px; }
 .setup-card { padding: 21px; }
@@ -851,7 +872,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .app { width: 100%; margin: 0; min-height: 100vh; border-left: 0; border-right: 0; box-shadow: none; }
   .app { grid-template-columns: 1fr; }
   .rail { position: sticky; top: 0; z-index: 29; width: 100%; height: auto; align-self: auto; flex-direction: row; justify-content: space-around; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--line-strong); background: rgba(251,251,247,.97); }
-  .rail-link { width: 19%; min-height: 53px; gap: 3px; border-radius: 12px; font-size: 8px; }
+  .rail-link { flex: 1 1 0; width: auto; min-width: 0; min-height: 53px; gap: 3px; overflow: hidden; border-radius: 12px; font-size: 7.5px; white-space: nowrap; }
   .rail-link svg { width: 21px; height: 21px; }
   .rail-link.active { box-shadow: none; }
   .workspace { width: 100%; }
@@ -916,6 +937,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
     <button class="rail-link" data-go="npcs" type="button" aria-label="AI citizens">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="9" width="20" height="16" rx="5"/><path d="M11 15h.01M21 15h.01M12 20h8M16 9V5M13 5h6"/></svg>
       <span>AI citizens</span>
+    </button>
+    <button class="rail-link" data-go="research" type="button" aria-label="Game research">
+      <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6h12a4 4 0 0 1 4 4v16H10a4 4 0 0 1-4-4z"/><path d="M22 10h4v16H10"/><path d="M10 11h6M10 16h6M10 21h4"/></svg>
+      <span>Research</span>
     </button>
     <div class="rail-foot"><span>AI population</span><strong id="rail-tick">world step —</strong></div>
   </aside>
@@ -1187,6 +1212,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
         <div id="npc-list" class="npc-list citizen-table"><div class="empty-state">No AI citizens loaded. Enter your operator access key on Overview and refresh.</div></div>
         <button id="npc-more" class="secondary-button load-more" type="button" hidden>Load more AI citizens</button>
       </section>
+
+      <section class="view" data-view="research">
+        <div class="view-head">
+          <div><p class="eyebrow">RESEARCH / CROSS-GAME ADAPTERS</p><h2>Game research</h2><p>What GENESIS can export, what needs an official-tool fixture, and what is blocked. A serializer is not a native map or skin.</p></div>
+          <div class="head-actions"><button id="research-refresh" class="secondary-button" type="button">Refresh research</button></div>
+        </div>
+        <div class="status-strip" role="group" aria-label="Research summary">
+          <div class="status-item"><span>Targets</span><b id="research-total">—</b></div>
+          <div class="status-item"><span>Implemented / experimental</span><b id="research-implemented">—</b></div>
+          <div class="status-item"><span>Engine tested</span><b id="research-tested">—</b></div>
+        </div>
+        <p class="inline-note">Experimental means structural only. Promotion requires a named official tool, a passing engine fixture, and a real game load. Distribution and monetization notes are not legal advice.</p>
+        <div id="research-list" class="research-grid"><div class="empty-state">Connect to the GENESIS service to load the research registry.</div></div>
+      </section>
     </main>
   </div>
 </div>
@@ -1248,6 +1287,8 @@ const TOKEN_KEY = "genesis-operator-token";
 const ui = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
   data: null,
+  research: null,
+  researchError: "",
   view: "overview",
   rosterMode: "active",
   query: "",
@@ -1840,6 +1881,82 @@ function renderNpcs() {
   if (more) more.hidden = filtered.length <= ui.rosterLimit;
 }
 
+const RESEARCH_CAPABILITIES = {
+  placements: "Placements",
+  terrain: "Terrain",
+  prefabs: "Prefabs",
+  skins: "Skins",
+  package: "Package",
+};
+
+function renderResearch() {
+  const data = ui.research;
+  const list = $("#research-list");
+  if (!list) return;
+  const games = data?.games || [];
+  const implemented = games.filter((game) => game.status !== "planned").length;
+  const tested = games.filter((game) => game.engine_tested === true).length;
+  setText("research-total", data ? fmt(games.length) : "—");
+  setText("research-implemented", data ? `${fmt(implemented)} / ${fmt(games.length - implemented)}` : "—");
+  setText("research-tested", data ? fmt(tested) : "—");
+  if (!ui.token) {
+    list.innerHTML = '<div class="empty-state">Connect to the GENESIS service to load the research registry.</div>';
+    return;
+  }
+  if (ui.researchError) {
+    list.innerHTML = `<div class="empty-state">${esc(ui.researchError)}</div>`;
+    return;
+  }
+  if (!data) {
+    list.innerHTML = '<div class="empty-state">Loading the research registry…</div>';
+    return;
+  }
+  list.innerHTML = games.map((game) => {
+    const capabilities = Object.entries(game.capabilities || {}).map(([name, supported]) =>
+      `<span class="research-cap ${supported ? "on" : ""}">${esc(RESEARCH_CAPABILITIES[name] || humanize(name))}</span>`
+    ).join("");
+    const research = game.research || {};
+    const formats = (research.formats || []).map((format) => `<li>${esc(format)}</li>`).join("");
+    const blockers = (research.blockers || []).map((blocker) => `<li>${esc(blocker)}</li>`).join("");
+    const sources = (research.sources || []).map((source) =>
+      `<li><a href="${esc(source.url)}" target="_blank" rel="noreferrer">${esc(source.label)}</a></li>`
+    ).join("");
+    const status = String(game.status || "unknown").replace(/[^a-z]/g, "");
+    return `<article class="panel research-card">
+      <div class="research-head">
+        <div><p class="research-kicker">${esc(game.id)}</p><h3>${esc(game.name)}</h3></div>
+        <span class="research-status ${esc(status)}">${esc(game.status)}</span>
+      </div>
+      <p class="research-note">${esc(game.notes)}</p>
+      <div class="research-caps">${capabilities}</div>
+      <details>
+        <summary>Research record</summary>
+        <h4>Target formats</h4><ul>${formats}</ul>
+        <h4>Promotion blockers</h4><ul class="research-blockers">${blockers}</ul>
+        <h4>Next step</h4><p class="research-note">${esc(research.next_step || "—")}</p>
+        <h4>Sources</h4><ul class="research-sources">${sources}</ul>
+      </details>
+      <p class="research-foot">${game.native ? "Native" : "Not native"} · ${game.engine_tested ? "Engine tested" : "No engine test"} · ${esc(game.legal?.distribution || "unknown")}</p>
+    </article>`;
+  }).join("");
+}
+
+async function loadResearch() {
+  if (!ui.token) {
+    ui.research = null;
+    ui.researchError = "";
+    renderResearch();
+    return;
+  }
+  try {
+    ui.research = await api("/v1/research/games");
+    ui.researchError = "";
+  } catch (error) {
+    ui.researchError = String(error.message || error);
+  }
+  renderResearch();
+}
+
 function render() {
   renderHeader();
   renderOverview();
@@ -1848,6 +1965,7 @@ function render() {
   renderHealth();
   renderStats();
   renderNpcs();
+  renderResearch();
   renderPublishState();
   syncNav();
 }
@@ -1860,11 +1978,12 @@ function syncNav() {
 }
 
 function showView(view) {
-  if (!["overview", "setup", "servers", "health", "stats", "npcs"].includes(view)) return;
+  if (!["overview", "setup", "servers", "health", "stats", "npcs", "research"].includes(view)) return;
   ui.view = view;
   syncNav();
   closeMenu();
   if (view === "npcs") renderNpcs();
+  if (view === "research") loadResearch();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -1979,6 +2098,7 @@ async function load({ quiet = false } = {}) {
     ui.data = await api("/v1/state");
     ui.error = "";
     ui.lastUpdated = new Date();
+    if (ui.view === "research") await loadResearch();
     render();
     return true;
   } catch (error) {
@@ -2183,6 +2303,7 @@ function bind() {
   $("#health-refresh")?.addEventListener("click", () => load());
   $("#stats-refresh")?.addEventListener("click", () => load());
   $("#npc-refresh")?.addEventListener("click", () => load());
+  $("#research-refresh")?.addEventListener("click", () => loadResearch());
   $("#setup-throttle")?.addEventListener("click", toggleThrottle);
   $("#test-connection")?.addEventListener("click", (event) => testConnection(event.currentTarget));
 
@@ -2202,6 +2323,8 @@ function bind() {
   $("#disconnect-button")?.addEventListener("click", () => {
     ui.token = "";
     ui.data = null;
+    ui.research = null;
+    ui.researchError = "";
     ui.error = "";
     ui.lastUpdated = null;
     sessionStorage.removeItem(TOKEN_KEY);
@@ -2252,7 +2375,9 @@ function bind() {
     render();
   }
   setInterval(() => {
-    if (!document.hidden && ui.token && !ui.loading) load({ quiet: true });
+    if (document.hidden || !ui.token || ui.loading) return;
+    load({ quiet: true });
+    if (ui.view === "research") loadResearch();
   }, 5000);
 }
 

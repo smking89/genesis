@@ -52,7 +52,8 @@ to the configured boost demand (275 identities for the four defaults).
 | Operator service | `service.py` | authenticated tick/boost/event routes and a dependency-free HTTP server |
 | KobaCore telemetry | `telemetry.py`, `plugin/KobaGenesisBridge.cs` | atomic public-event batches for `KobaCore.PublishLiveEvent` |
 | Game-side avatars | `plugin/KobaGenesisAgent.cs` | declared-AI snapshot reconciliation into native NPC avatars |
-| Operations dashboard | `panel.py` | staff-only Overview, Servers, Performance, Trends and AI citizens roster |
+| Operations dashboard | `panel.py` | staff-only Overview, Servers, Performance, Trends, AI citizens and game research |
+| Cross-game research | `research.py`, `research_registry.json` | adapter status, formats, sources, blockers and promotion evidence |
 | Configuration | `config.py`, `config/default_world.json` | schedules, servers, boost caps, profile ranges and chat styles |
 | Persistence | `store.py` | typed JSON state, atomic writes, schema version |
 
@@ -107,6 +108,8 @@ an operator token.
 | `GET /panel` | no | operations dashboard |
 | `GET /health` | no | service health |
 | `HEAD /panel`, `HEAD /health` | no | same headers as GET, without a body |
+| `GET /v1/research/games` | yes | cross-game adapter research registry |
+| `GET /v1/research/games/{id}` | yes | one research record |
 | `GET /v1/servers` | yes | server rows, targets and host hardware |
 | `GET /v1/state` | yes | summary, society state, hardware and recent events |
 | `GET /v1/events?limit=50` | yes | telemetry events |
@@ -124,6 +127,23 @@ The contract contains the declared-AI snapshot (`schema_version`, servers, playe
 society summary) plus translated events; it never contains a fabricated Steam ID.
 The full contract, event vocabulary and bridge responsibilities are in
 [`docs/koba-genesis-server-adapter.md`](docs/koba-genesis-server-adapter.md).
+
+## Cross-game research
+
+GENESIS ships the same read-only adapter research registry as Aiden's `/games`
+surface. The dashboard's **Research** view and the authenticated API show which
+targets are implemented or experimental, then list formats, sources, promotion
+blockers and the next verification step. A fixture is evidence for review; the
+registry never promotes an adapter automatically.
+
+```bash
+.venv/bin/python -m koba_genesis research
+.venv/bin/python -m koba_genesis research --json
+```
+
+The data lives in `koba_genesis/research_registry.json` and is validated by
+`research.py` on every read. See
+[`docs/koba-genesis-research.md`](docs/koba-genesis-research.md).
 
 ## Internal-only posture
 
